@@ -245,7 +245,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 initialSettings: coordinator.currentSettings,
                 onSettingsChanged: { [weak coordinator] newSettings in
                     coordinator?.currentSettings = newSettings
-                }
+                },
+                onPreviewStyle: { [weak self] style in self?.testNudgeStyle(style) }
             )
         }
         settingsWindowController?.show()
