@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let nudgePresenter = NudgePresenter()
     private var statsPopoverController: StatsPopoverController?
     private var settingsWindowController: SettingsWindowController?
+    private var onboardingWindowController: OnboardingWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         TLog.info(.app, "TalkRemind launching", fields: ["logFile": TLog.logFileURL.path])
@@ -24,6 +25,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onQuit: { NSApp.terminate(nil) }
         )
         statusItemController = status
+
+        if !Preferences.onboardingCompleted {
+            TLog.notice(.app, "onboarding not yet completed — showing wizard")
+            let onboarding = OnboardingWindowController(catalog: RunCoordinator.loadCatalog()) { [weak self] in
+                self?.statusItemController?.updatePermissionState(trusted: Permissions.isAccessibilityTrusted())
+            }
+            onboardingWindowController = onboarding
+            onboarding.show()
+        } else {
+            TLog.debug(.app, "onboarding already completed, skipping wizard")
+        }
 
         let trusted = Permissions.isAccessibilityTrusted()
         TLog.info(.permissions, "accessibility permission check", fields: ["trusted": String(trusted)])
@@ -56,6 +68,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.statusItemController?.flashNudgeIndicator()
             self?.nudgePresenter.present(style: style, bundleID: bundleID, hotkeyHint: hotkeyHint)
         }
+        coordinator.onCalibrationSuggestion = { [weak self] suggestion in
+            self?.presentCalibrationSuggestion(suggestion)
+        }
         coordinator.start()
         runCoordinator = coordinator
         statsPopoverController = StatsPopoverController(database: coordinator.db)
@@ -65,6 +80,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showStats() {
         guard let button = statusItemController?.button else { return }
         statsPopoverController?.show(relativeTo: button.bounds, of: button)
+    }
+
+    /// F-ONB-4: shown once, 24h after first launch — "Du hast gestern X
+    /// Wörter getippt und Y diktiert" plus the computed suggestion, with
+    /// the arithmetic visible rather than asserted.
+    private func presentCalibrationSuggestion(_ suggestion: CalibrationPolicy.Suggestion) {
+        let alert = NSAlert()
+        alert.messageText = "Deine erste Kalibrierung ist fertig"
+        alert.informativeText = """
+        Basierend auf deinem Tippverhalten der letzten 24 Stunden schlägt TalkRemind die Einstellung "\(presetName(suggestion.preset))" vor.
+
+        Damit hättest du etwa \(String(format: "%.1f", suggestion.result.perDayAverage)) Hinweise pro Tag bekommen.
+        """
+        alert.addButton(withTitle: "Übernehmen")
+        alert.addButton(withTitle: "Bei aktueller Einstellung bleiben")
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn, let coordinator = runCoordinator {
+            var updated = coordinator.currentSettings
+            updated.preset = suggestion.preset
+            updated.sensitivity = suggestion.preset.defaults!
+            coordinator.currentSettings = updated
+            TLog.notice(.settings, "calibration suggestion accepted", fields: ["preset": suggestion.preset.rawValue])
+        } else {
+            TLog.info(.settings, "calibration suggestion declined")
+        }
+    }
+
+    private func presetName(_ preset: SensitivityPreset) -> String {
+        switch preset {
+        case .relaxed: return "Entspannt"
+        case .normal: return "Normal"
+        case .vigilant: return "Wachsam"
+        case .strict: return "Streng"
+        case .custom: return "Eigene Einstellung"
+        }
     }
 
     private func showSettings() {

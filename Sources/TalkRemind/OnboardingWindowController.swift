@@ -1,0 +1,324 @@
+import AppKit
+import TalkRemindCore
+import TalkRemindSensing
+
+/// F-ONB-1..5: the four-step onboarding — what the app does, permission
+/// with reasoning, confirm dictation app + hotkey, pick a nudge style.
+/// Kept as one window with manually swapped page views rather than a
+/// storyboard/XIB, consistent with the rest of the app (bauplan §1: no
+/// Interface Builder dependency).
+final class OnboardingWindowController: NSWindowController {
+    private let pages: [NSView]
+    private var currentPageIndex = 0
+    private let nextButton = NSButton(title: "Weiter", target: nil, action: nil)
+    private let backButton = NSButton(title: "Zurück", target: nil, action: nil)
+
+    // Step 2 state
+    private let permissionStatusLabel = NSTextField(labelWithString: "")
+
+    // Step 3 state
+    private let appPopup = NSPopUpButton()
+    private let testResultLabel = NSTextField(wrappingLabelWithString: "")
+    private var catalog: DictationAppsCatalog
+    private var testAudioProbe: AudioProbe?
+    private var testTimer: Timer?
+    private var testDeadline: Date?
+
+    // Step 4 state
+    private var selectedStyle: NudgeStyle = .notable
+
+    private var onComplete: () -> Void
+
+    init(catalog: DictationAppsCatalog, onComplete: @escaping () -> Void) {
+        self.catalog = catalog
+        self.onComplete = onComplete
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 320),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "TalkRemind – Willkommen"
+        window.center()
+
+        self.pages = []
+        super.init(window: window)
+
+        let page1 = Self.makeIntroPage()
+        let page2 = makePermissionPage()
+        let page3 = makeDictationAppPage()
+        let page4 = makeStylePage()
+        setPages([page1, page2, page3, page4])
+
+        buildChrome()
+        showPage(0)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private var pagesStorage: [NSView] = []
+    private func setPages(_ views: [NSView]) { pagesStorage = views }
+
+    func show() {
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: - Chrome (next/back buttons, page container)
+
+    private let pageContainer = NSView(frame: NSRect(x: 0, y: 50, width: 440, height: 270))
+
+    private func buildChrome() {
+        guard let content = window?.contentView else { return }
+        content.addSubview(pageContainer)
+
+        backButton.frame = NSRect(x: 20, y: 12, width: 90, height: 28)
+        backButton.target = self
+        backButton.action = #selector(goBack)
+        content.addSubview(backButton)
+
+        nextButton.frame = NSRect(x: 440 - 20 - 90, y: 12, width: 90, height: 28)
+        nextButton.target = self
+        nextButton.action = #selector(goNext)
+        nextButton.keyEquivalent = "\r"
+        content.addSubview(nextButton)
+    }
+
+    private func showPage(_ index: Int) {
+        pageContainer.subviews.forEach { $0.removeFromSuperview() }
+        let page = pagesStorage[index]
+        page.frame = pageContainer.bounds
+        pageContainer.addSubview(page)
+        currentPageIndex = index
+        backButton.isHidden = index == 0
+        nextButton.title = index == pagesStorage.count - 1 ? "Fertig" : "Weiter"
+
+        if index == 1 { refreshPermissionStatus() }
+    }
+
+    @objc private func goNext() {
+        if currentPageIndex == pagesStorage.count - 1 {
+            finish()
+            return
+        }
+        showPage(currentPageIndex + 1)
+    }
+
+    @objc private func goBack() {
+        guard currentPageIndex > 0 else { return }
+        showPage(currentPageIndex - 1)
+    }
+
+    private func finish() {
+        stopDictationTest()
+        if let selectedID = catalog.apps[safe: appPopup.indexOfSelectedItem]?.bundleId {
+            Preferences.chosenDictationAppBundleID = selectedID
+            Preferences.chosenDictationAppHotkeyHint = catalog.apps[safe: appPopup.indexOfSelectedItem]?.defaultHotkeyHint ?? "deine Diktier-App"
+        }
+        Preferences.chosenStyle = selectedStyle
+        Preferences.onboardingCompleted = true
+        TLog.notice(.app, "onboarding completed", fields: [
+            "chosenApp": Preferences.chosenDictationAppBundleID ?? "none",
+            "style": selectedStyle.rawValue
+        ])
+        window?.close()
+        onComplete()
+    }
+
+    // MARK: - Page 1: Intro (F-ONB-1)
+
+    private static func makeIntroPage() -> NSView {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 270))
+        let title = NSTextField(labelWithString: "Willkommen bei TalkRemind")
+        title.font = .boldSystemFont(ofSize: 18)
+        title.frame = NSRect(x: 20, y: 220, width: 400, height: 30)
+        view.addSubview(title)
+
+        let body = NSTextField(wrappingLabelWithString: """
+        TalkRemind bemerkt, wenn du längere Texte tippst, obwohl eine Diktier-App bereit steht — und erinnert dich im richtigen Moment, stattdessen zu sprechen.
+
+        Kein Text verlässt dein Gerät. TalkRemind zählt Tastenanschläge und liest Zeichenzahlen, nie den Inhalt dessen, was du schreibst oder sprichst.
+
+        Die App braucht zwei kurze Einrichtungsschritte, dann läuft sie im Hintergrund.
+        """)
+        body.frame = NSRect(x: 20, y: 40, width: 400, height: 170)
+        body.font = .systemFont(ofSize: 13)
+        view.addSubview(body)
+        return view
+    }
+
+    // MARK: - Page 2: Permission (F-ONB-2)
+
+    private func makePermissionPage() -> NSView {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 270))
+        let title = NSTextField(labelWithString: "Bedienungshilfen erlauben")
+        title.font = .boldSystemFont(ofSize: 18)
+        title.frame = NSRect(x: 20, y: 220, width: 400, height: 30)
+        view.addSubview(title)
+
+        let body = NSTextField(wrappingLabelWithString: """
+        TalkRemind liest Tastenanschläge rein beobachtend mit — sie werden nicht verändert und nirgends als Zeichen gespeichert. Dafür braucht macOS die Berechtigung "Bedienungshilfen".
+
+        Technisch passiert das über einen CGEventTap im Modus "listenOnly": der Quelltext dafür liegt in KeystrokeTap.swift und speichert zu keinem Zeitpunkt, welche Taste gedrückt wurde — nur ob es ein Zeichen, eine Löschung oder eine Navigationstaste war.
+        """)
+        body.frame = NSRect(x: 20, y: 120, width: 400, height: 100)
+        body.font = .systemFont(ofSize: 13)
+        view.addSubview(body)
+
+        let grantButton = NSButton(title: "Berechtigung erteilen…", target: self, action: #selector(requestPermission))
+        grantButton.frame = NSRect(x: 20, y: 80, width: 200, height: 28)
+        view.addSubview(grantButton)
+
+        permissionStatusLabel.frame = NSRect(x: 20, y: 50, width: 400, height: 24)
+        permissionStatusLabel.font = .systemFont(ofSize: 12)
+        permissionStatusLabel.textColor = .secondaryLabelColor
+        view.addSubview(permissionStatusLabel)
+
+        return view
+    }
+
+    @objc private func requestPermission() {
+        Permissions.requestAccessibilityIfNeeded()
+        refreshPermissionStatus()
+    }
+
+    private func refreshPermissionStatus() {
+        let trusted = Permissions.isAccessibilityTrusted()
+        permissionStatusLabel.stringValue = trusted ? "✓ Erteilt" : "Noch nicht erteilt — Klick öffnet die Systemeinstellungen."
+        permissionStatusLabel.textColor = trusted ? .systemGreen : .secondaryLabelColor
+    }
+
+    // MARK: - Page 3: Dictation app + hotkey (F-ONB-3)
+
+    private func makeDictationAppPage() -> NSView {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 270))
+        let title = NSTextField(labelWithString: "Deine Diktier-App")
+        title.font = .boldSystemFont(ofSize: 18)
+        title.frame = NSRect(x: 20, y: 220, width: 400, height: 30)
+        view.addSubview(title)
+
+        let body = NSTextField(wrappingLabelWithString: "Welche App nutzt du zum Diktieren? TalkRemind zeigt ihren Hotkey im Hinweis.")
+        body.frame = NSRect(x: 20, y: 190, width: 400, height: 40)
+        body.font = .systemFont(ofSize: 13)
+        view.addSubview(body)
+
+        appPopup.frame = NSRect(x: 20, y: 155, width: 300, height: 26)
+        for app in catalog.apps {
+            let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleId) != nil
+            appPopup.addItem(withTitle: installed ? "\(app.displayName) (installiert)" : app.displayName)
+        }
+        if appPopup.numberOfItems == 0 {
+            appPopup.addItem(withTitle: "Apple Diktat")
+        }
+        // Preselect the first installed app, if any.
+        if let installedIndex = catalog.apps.firstIndex(where: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }) {
+            appPopup.selectItem(at: installedIndex)
+        }
+        view.addSubview(appPopup)
+
+        let testButton = NSButton(title: "Jetzt testen (20s)", target: self, action: #selector(startDictationTest))
+        testButton.frame = NSRect(x: 20, y: 115, width: 160, height: 28)
+        view.addSubview(testButton)
+
+        testResultLabel.frame = NSRect(x: 20, y: 40, width: 400, height: 65)
+        testResultLabel.font = .systemFont(ofSize: 12)
+        testResultLabel.textColor = .secondaryLabelColor
+        testResultLabel.stringValue = "Diktiere kurz etwas, während der Test läuft, um die Erkennung zu bestätigen. Du kannst auch ohne Test fortfahren."
+        view.addSubview(testResultLabel)
+
+        return view
+    }
+
+    @objc private func startDictationTest() {
+        guard let entry = catalog.apps[safe: appPopup.indexOfSelectedItem] else { return }
+        stopDictationTest()
+
+        let probe = AudioProbe()
+        testAudioProbe = probe
+        testDeadline = Date().addingTimeInterval(20)
+        testResultLabel.textColor = .secondaryLabelColor
+        testResultLabel.stringValue = "Läuft… diktiere jetzt kurz etwas mit \(entry.displayName)."
+
+        testTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            guard let deadline = self.testDeadline else { timer.invalidate(); return }
+
+            let holders = probe.currentInputProcesses().compactMap(\.bundleID)
+            if holders.contains(entry.bundleId) {
+                TLog.notice(.dictation, "onboarding test: confirmed via Tier-3 mic occupancy", fields: ["app": entry.bundleId])
+                self.testResultLabel.stringValue = "✓ Erkannt — \(entry.displayName) hat gerade das Mikrofon belegt (Stufe 3 bestätigt)."
+                self.testResultLabel.textColor = .systemGreen
+                self.stopDictationTest()
+                return
+            }
+
+            if Date() >= deadline {
+                TLog.warning(.dictation, "onboarding test: not confirmed within 20s", fields: ["app": entry.bundleId])
+                self.testResultLabel.stringValue = "Nicht bestätigt in 20 Sekunden. Das muss nichts heißen — manche Apps fügen Text ein, ohne dabei das Mikrofon länger sichtbar zu belegen. Du kannst trotzdem fortfahren."
+                self.testResultLabel.textColor = .systemOrange
+                self.stopDictationTest()
+            }
+        }
+    }
+
+    private func stopDictationTest() {
+        testTimer?.invalidate()
+        testTimer = nil
+        testAudioProbe = nil
+        testDeadline = nil
+    }
+
+    // MARK: - Page 4: Style (F-ONB-1 step 4)
+
+    private func makeStylePage() -> NSView {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 270))
+        let title = NSTextField(labelWithString: "Wie soll der Hinweis aussehen?")
+        title.font = .boldSystemFont(ofSize: 18)
+        title.frame = NSRect(x: 20, y: 220, width: 400, height: 30)
+        view.addSubview(title)
+
+        let styles: [(NudgeStyle, String, String)] = [
+            (.subtle, "Dezent", "Nur das Menüleistensymbol ändert sich kurz."),
+            (.notable, "Merklich", "Ein kleines Feld erscheint für 3 Sekunden (empfohlen)."),
+            (.textfield, "Textfield", "Ein Hinweis direkt unter der Schreibmarke."),
+            (.screenBlock, "ScreenBlock", "Der Bildschirm verdunkelt sich kurz — für spürbare Erinnerung.")
+        ]
+
+        var y = 175
+        let radioButtons = NSButtonCell()
+        _ = radioButtons
+        var buttons: [NSButton] = []
+        for (style, name, description) in styles {
+            let button = NSButton(radioButtonWithTitle: name, target: self, action: #selector(styleRadioChanged(_:)))
+            button.frame = NSRect(x: 20, y: y, width: 120, height: 20)
+            button.tag = NudgeStyle.allCases.firstIndex(of: style) ?? 0
+            button.state = style == .notable ? .on : .off
+            view.addSubview(button)
+            buttons.append(button)
+
+            let desc = NSTextField(labelWithString: description)
+            desc.font = .systemFont(ofSize: 11)
+            desc.textColor = .secondaryLabelColor
+            desc.frame = NSRect(x: 150, y: y, width: 270, height: 20)
+            view.addSubview(desc)
+
+            y -= 30
+        }
+        styleRadioButtons = buttons
+        return view
+    }
+
+    private var styleRadioButtons: [NSButton] = []
+
+    @objc private func styleRadioChanged(_ sender: NSButton) {
+        styleRadioButtons.forEach { $0.state = ($0 == sender) ? .on : .off }
+        selectedStyle = NudgeStyle.allCases[sender.tag]
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}

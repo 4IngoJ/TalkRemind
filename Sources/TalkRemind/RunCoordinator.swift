@@ -30,6 +30,7 @@ final class RunCoordinator {
     private var lastKnownCharCount: [String: Int] = [:]
 
     var onNudge: ((String, NudgeStyle, String) -> Void)?
+    var onCalibrationSuggestion: ((CalibrationPolicy.Suggestion) -> Void)?
     var db: TalkRemindDatabase? { database }
     var currentSettings: Settings {
         get { settings }
@@ -37,6 +38,14 @@ final class RunCoordinator {
             settings = newValue
             TLog.info(.settings, "settings updated", fields: ["preset": settings.preset.rawValue, "style": settings.style.rawValue])
         }
+    }
+
+    static func loadCatalog() -> DictationAppsCatalog {
+        guard let url = Bundle.module.url(forResource: "dictation-apps", withExtension: "json") else {
+            TLog.error(.dictation, "dictation-apps.json not found in bundle")
+            return DictationAppsCatalog(apps: [])
+        }
+        return DictationAppsCatalog.load(from: url)
     }
 
     init() {
@@ -47,13 +56,9 @@ final class RunCoordinator {
             database = nil
         }
 
-        if let url = Bundle.module.url(forResource: "dictation-apps", withExtension: "json") {
-            catalog = DictationAppsCatalog.load(from: url)
-        } else {
-            TLog.error(.dictation, "dictation-apps.json not found in bundle")
-            catalog = DictationAppsCatalog(apps: [])
-        }
+        catalog = Self.loadCatalog()
         dictationDetector = DictationDetector(catalog: catalog, audioProbe: audioProbe)
+        settings.style = Preferences.chosenStyle
 
         keystrokeTap = KeystrokeTap(currentBundleIDProvider: { [weak self] in self?.currentBundleID ?? "unknown" })
         keystrokeTap.onKeystroke = { [weak self] classified in
@@ -147,6 +152,22 @@ final class RunCoordinator {
             let output = m.handle(.tick(at: Date()))
             logRunOutput(output, bundleID: bundleID)
         }
+        checkCalibrationCompletion()
+    }
+
+    /// F-ONB-4: once the 24h silent window has passed, compute a one-time
+    /// suggestion from what was actually observed and surface it exactly
+    /// once (`calibrationSuggestionShown` latches so it never repeats).
+    private func checkCalibrationCompletion() {
+        guard !Preferences.calibrationSuggestionShown, Date() >= Preferences.calibrationEndsAt else { return }
+        guard let database else { return }
+        let runs = database.recentTypingRuns(days: 2)
+        guard let suggestion = CalibrationPolicy.suggestPreset(from: runs) else { return }
+        Preferences.calibrationSuggestionShown = true
+        TLog.notice(.settings, "calibration suggestion computed", fields: [
+            "preset": suggestion.preset.rawValue, "perDayAverage": String(format: "%.1f", suggestion.result.perDayAverage)
+        ])
+        onCalibrationSuggestion?(suggestion)
     }
 
     private func pollCharCount() {
@@ -211,6 +232,16 @@ final class RunCoordinator {
 
         let decision = TriggerEvaluator.evaluate(run: run, context: context, history: history, settings: settings, now: Date())
 
+        // F-ONB-4: first 24h are silent observation only — the run is
+        // still recorded (F-RUN-4 handles that unconditionally in
+        // logRunOutput), but no nudge is ever shown or added to
+        // `history.recentNudges` during this window.
+        if case .nudge = decision, Date() < Preferences.calibrationEndsAt {
+            TLog.debug(.trigger, "nudge suppressed — calibration window active", fields: ["bundleID": bundleID, "calibrationEndsAt": String(Preferences.calibrationEndsAt.timeIntervalSince1970)])
+            database?.recordNudge(NudgeRecord(at: Date(), bundleID: bundleID, style: settings.style), suppressedBy: "calibrationActive")
+            return
+        }
+
         switch decision {
         case .silent(let reason):
             TLog.debug(.trigger, "no nudge", fields: ["bundleID": bundleID, "reason": reason.rawValue, "charCount": String(run.charCount)])
@@ -237,11 +268,7 @@ final class RunCoordinator {
             "duration": String(format: "%.1f", run.duration), "forcedBySlowWriter": String(forcedBySlowWriter)
         ])
 
-        // No onboarding flow yet (F-ONB lands in Etappe 5), so the hint
-        // falls back to a generic phrase until a "chosen" dictation app is
-        // configured. See docs/PROGRESS.md.
-        let hotkeyHint = "deine Diktier-App"
-
+        let hotkeyHint = Preferences.chosenDictationAppHotkeyHint
         onNudge?(bundleID, style, hotkeyHint)
     }
 
