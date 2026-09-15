@@ -75,6 +75,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.statusItemController?.flashNudgeIndicator()
             self?.nudgePresenter.present(style: style, bundleID: bundleID, hotkeyHint: hotkeyHint, caretBounds: caretBounds)
         }
+        nudgePresenter.onSnooze = { [weak self] bundleID, seconds, label in
+            guard let self, let coordinator = self.runCoordinator else { return }
+            var updated = coordinator.currentSettings
+            updated.snoozedUntil[bundleID] = Date().addingTimeInterval(seconds)
+            coordinator.currentSettings = updated
+            TLog.notice(.settings, "app snoozed via Esc", fields: ["bundleID": bundleID, "label": label])
+        }
         coordinator.onCalibrationSuggestion = { [weak self] suggestion in
             self?.presentCalibrationSuggestion(suggestion)
         }

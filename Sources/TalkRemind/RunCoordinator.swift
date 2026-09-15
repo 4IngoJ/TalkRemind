@@ -21,7 +21,10 @@ final class RunCoordinator {
 
     private var runMachines: [String: TypingRunMachine] = [:]
     private var currentBundleID: String = "unknown"
-    private var settings = Settings.default
+    // V1: loaded from disk at init, not just Settings.default — this is
+    // the fix for review-und-verbesserungen.md §1.1 (settings silently
+    // reverting on every relaunch).
+    private var settings: Settings
     private var history = NudgeHistory()
     private let database: TalkRemindDatabase?
 
@@ -39,6 +42,7 @@ final class RunCoordinator {
         get { settings }
         set {
             settings = newValue
+            SettingsStore.save(settings) // V1 — every change is persisted immediately, not just held in memory
             TLog.info(.settings, "settings updated", fields: ["preset": settings.preset.rawValue, "style": settings.style.rawValue])
         }
     }
@@ -62,7 +66,20 @@ final class RunCoordinator {
         catalog = Self.loadCatalog()
         dictationDetector = DictationDetector(catalog: catalog, audioProbe: audioProbe)
         conferenceProbe = ConferenceContextProbe(audioProbe: audioProbe)
-        settings.style = Preferences.chosenStyle
+
+        // V1: load persisted settings rather than always starting from
+        // Settings.default. Only on a genuinely first launch (no settings
+        // file yet) do we seed the style from what onboarding recorded in
+        // Preferences and persist that as the initial settings.json —
+        // every launch after that treats settings.json as authoritative,
+        // full stop, so a later change in the Settings window is never
+        // silently reverted.
+        let isFirstLaunch = !SettingsStore.fileExists()
+        settings = SettingsStore.load()
+        if isFirstLaunch {
+            settings.style = Preferences.chosenStyle
+            SettingsStore.save(settings)
+        }
 
         keystrokeTap = KeystrokeTap(currentBundleIDProvider: { [weak self] in self?.currentBundleID ?? "unknown" })
         keystrokeTap.onKeystroke = { [weak self] classified in
@@ -257,7 +274,8 @@ final class RunCoordinator {
             isExemptApp: settings.exemptBundleIDs.contains(bundleID),
             microphoneHeldByConferenceApp: conferenceProbe.isConferenceAppHoldingMicrophone(),
             presentationOrScreenShareActive: conferenceProbe.isScreenBeingCapturedOrMirrored(),
-            systemMuted: false
+            systemMuted: false,
+            isAIChatContext: settings.aiChatBundleIDs.contains(bundleID)
         )
 
         let decision = TriggerEvaluator.evaluate(run: run, context: context, history: history, settings: settings, now: Date())

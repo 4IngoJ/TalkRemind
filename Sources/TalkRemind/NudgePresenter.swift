@@ -16,6 +16,16 @@ final class NudgePresenter {
     private var localEscMonitor: Any?
     private var lastScreenBlockAt: Date? // F-SBK-6: max 1 per 30 min, independent of the configured minGap
 
+    /// V5: "Esc" while a Merklich/Textfield nudge is visible snoozes this
+    /// app for 30 minutes; a second Esc within `escalationWindow` of the
+    /// first escalates to "for the rest of today." No mouse needed —
+    /// the whole point is that the hands never leave the keyboard.
+    var onSnooze: ((String, TimeInterval, String) -> Void)?
+    private var quickEscMonitor: Any?
+    private var quickEscBundleID: String?
+    private var awaitingEscalationEsc = false
+    private let escalationWindow: TimeInterval = 1.5
+
     private let hints = [
         "Diktieren statt weitertippen",
         "Deine Diktier-App wartet",
@@ -36,17 +46,17 @@ final class NudgePresenter {
         case .subtle:
             TLog.debug(.nudge, "presenting .subtle (status item flash only)")
         case .notable:
-            presentNotable(hotkeyHint: hotkeyHint, onDismiss: onDismiss)
+            presentNotable(hotkeyHint: hotkeyHint, bundleID: bundleID, onDismiss: onDismiss)
         case .textfield:
-            presentTextfield(hotkeyHint: hotkeyHint, caretBounds: caretBounds, onDismiss: onDismiss)
+            presentTextfield(hotkeyHint: hotkeyHint, bundleID: bundleID, caretBounds: caretBounds, onDismiss: onDismiss)
         case .screenBlock:
-            presentScreenBlock(hotkeyHint: hotkeyHint, onDismiss: onDismiss)
+            presentScreenBlock(hotkeyHint: hotkeyHint, bundleID: bundleID, onDismiss: onDismiss)
         }
     }
 
     // MARK: - Merklich (F-STY-2)
 
-    private func presentNotable(hotkeyHint: String, onDismiss: (() -> Void)?) {
+    private func presentNotable(hotkeyHint: String, bundleID: String, onDismiss: (() -> Void)?) {
         activePanel?.close()
 
         guard let screen = NSScreen.main else { return }
@@ -60,12 +70,14 @@ final class NudgePresenter {
         panel.contentView = container
         panel.orderFrontRegardless()
         activePanel = panel
+        installQuickEscMonitor(bundleID: bundleID)
 
         TLog.notice(.nudge, "notable panel shown", fields: ["hotkeyHint": hotkeyHint])
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self, weak panel] in
             panel?.close()
             if self?.activePanel === panel { self?.activePanel = nil }
+            self?.teardownQuickEscMonitorUnlessAwaitingEscalation(bundleID: bundleID)
             onDismiss?()
         }
     }
@@ -78,10 +90,10 @@ final class NudgePresenter {
     /// already fetched during this same trigger evaluation (RunCoordinator
     /// passes through whatever FocusProbe had cached), so there's nothing
     /// left to wait on — only to judge as plausible or not.
-    private func presentTextfield(hotkeyHint: String, caretBounds: CGRect?, onDismiss: (() -> Void)?) {
+    private func presentTextfield(hotkeyHint: String, bundleID: String, caretBounds: CGRect?, onDismiss: (() -> Void)?) {
         guard let bounds = caretBounds, isPlausible(bounds) else {
             TLog.warning(.nudge, "style .textfield: no plausible caret position — falling back to .notable per F-STY-3")
-            presentNotable(hotkeyHint: hotkeyHint, onDismiss: onDismiss)
+            presentNotable(hotkeyHint: hotkeyHint, bundleID: bundleID, onDismiss: onDismiss)
             return
         }
 
@@ -91,7 +103,7 @@ final class NudgePresenter {
         // screen coordinates are bottom-left-origin relative to the
         // primary screen. Convert using the primary screen's height.
         guard let primaryScreenHeight = NSScreen.screens.first?.frame.height else {
-            presentNotable(hotkeyHint: hotkeyHint, onDismiss: onDismiss)
+            presentNotable(hotkeyHint: hotkeyHint, bundleID: bundleID, onDismiss: onDismiss)
             return
         }
         let panelWidth: CGFloat = 260
@@ -105,12 +117,14 @@ final class NudgePresenter {
         panel.contentView = container
         panel.orderFrontRegardless()
         activePanel = panel
+        installQuickEscMonitor(bundleID: bundleID)
 
         TLog.notice(.nudge, "textfield panel shown", fields: ["hotkeyHint": hotkeyHint, "x": String(format: "%.0f", originX), "y": String(format: "%.0f", originY)])
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self, weak panel] in
             panel?.close()
             if self?.activePanel === panel { self?.activePanel = nil }
+            self?.teardownQuickEscMonitorUnlessAwaitingEscalation(bundleID: bundleID)
             onDismiss?()
         }
     }
@@ -126,9 +140,66 @@ final class NudgePresenter {
         return NSScreen.screens.contains { $0.frame.insetBy(dx: -50, dy: -50).contains(converted) }
     }
 
+    // MARK: - V5: Esc-driven snooze for Merklich/Textfield
+
+    /// Installs a short-lived global Esc monitor while a Merklich/Textfield
+    /// nudge is visible. First Esc: dismiss + snooze this app 30 minutes.
+    /// A second Esc within `escalationWindow` of the first — even after the
+    /// panel is already gone — escalates to "for the rest of today," since
+    /// `onSnooze` just overwrites `snoozedUntil[bundleID]` with the later
+    /// date either way.
+    private func installQuickEscMonitor(bundleID: String) {
+        quickEscMonitor.map(NSEvent.removeMonitor)
+        quickEscBundleID = bundleID
+        awaitingEscalationEsc = false
+
+        quickEscMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53, let self, self.quickEscBundleID == bundleID else { return } // kVK_Escape
+            self.handleQuickEsc(bundleID: bundleID)
+        }
+    }
+
+    private func handleQuickEsc(bundleID: String) {
+        if awaitingEscalationEsc {
+            TLog.notice(.nudge, "second Esc — snoozing app for the rest of today", fields: ["bundleID": bundleID])
+            let endOfDay = Calendar.current.dateInterval(of: .day, for: Date())?.end ?? Date().addingTimeInterval(4 * 3600)
+            onSnooze?(bundleID, endOfDay.timeIntervalSinceNow, "Für heute")
+            teardownQuickEscMonitor()
+        } else {
+            activePanel?.close()
+            activePanel = nil
+            TLog.notice(.nudge, "Esc — snoozing app for 30 minutes", fields: ["bundleID": bundleID])
+            onSnooze?(bundleID, 1800, "30 Minuten")
+            awaitingEscalationEsc = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + escalationWindow) { [weak self] in
+                guard let self, self.quickEscBundleID == bundleID else { return }
+                self.teardownQuickEscMonitor()
+            }
+        }
+    }
+
+    private func teardownQuickEscMonitor() {
+        quickEscMonitor.map(NSEvent.removeMonitor)
+        quickEscMonitor = nil
+        quickEscBundleID = nil
+        awaitingEscalationEsc = false
+    }
+
+    /// Called when a panel's own auto-dismiss timer fires. If the user
+    /// never pressed Esc, the monitor must come down here — otherwise it
+    /// stays attached to the whole system indefinitely, and the next
+    /// unrelated Esc press anywhere (closing Spotlight, dismissing a sheet)
+    /// would be misread as "snooze this app," long after the nudge is gone.
+    /// If Esc WAS pressed, `awaitingEscalationEsc` is true and its own
+    /// short-lived timer (see `handleQuickEsc`) owns the teardown instead.
+    private func teardownQuickEscMonitorUnlessAwaitingEscalation(bundleID: String) {
+        guard quickEscBundleID == bundleID, !awaitingEscalationEsc else { return }
+        teardownQuickEscMonitor()
+    }
+
     // MARK: - ScreenBlock (F-STY-4, safety rules F-SBK-1..7)
 
-    private func presentScreenBlock(hotkeyHint: String, onDismiss: (() -> Void)?) {
+    private func presentScreenBlock(hotkeyHint: String, bundleID: String, onDismiss: (() -> Void)?) {
         // F-SBK-6: hard cap independent of the configured minGap — checked
         // here, in the presentation layer, because it's a UI safety rule,
         // not a trigger-decision rule (TriggerEvaluator already decided
@@ -136,7 +207,7 @@ final class NudgePresenter {
         // allowed to render, or must fall back).
         if let last = lastScreenBlockAt, Date().timeIntervalSince(last) < 1800 {
             TLog.warning(.nudge, "ScreenBlock requested within 30min of the last one — falling back to .notable (F-SBK-6)")
-            presentNotable(hotkeyHint: hotkeyHint, onDismiss: onDismiss)
+            presentNotable(hotkeyHint: hotkeyHint, bundleID: bundleID, onDismiss: onDismiss)
             return
         }
 
