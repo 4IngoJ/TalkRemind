@@ -90,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         coordinator.start()
         runCoordinator = coordinator
+        statusItemController?.setDatabase(coordinator.db)
         statsPopoverController = StatsPopoverController(
             database: coordinator.db,
             onShowSettings: { [weak self] in self?.showSettings() },

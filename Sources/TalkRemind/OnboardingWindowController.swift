@@ -72,6 +72,10 @@ final class OnboardingWindowController: NSWindowController {
 
     private let pageContainer = NSView(frame: NSRect(x: 0, y: 50, width: 440, height: 270))
 
+    /// Progress dots per docs/design-brief.md's mockup — the chrome
+    /// previously had no indication of how many pages remain.
+    private var dotViews: [NSView] = []
+
     private func buildChrome() {
         guard let content = window?.contentView else { return }
         content.addSubview(pageContainer)
@@ -86,6 +90,19 @@ final class OnboardingWindowController: NSWindowController {
         nextButton.action = #selector(goNext)
         nextButton.keyEquivalent = "\r"
         content.addSubview(nextButton)
+
+        let dotSize: CGFloat = 6
+        let spacing: CGFloat = 6
+        let totalWidth = CGFloat(pagesStorage.count) * dotSize + CGFloat(pagesStorage.count - 1) * spacing
+        var x = (440 - totalWidth) / 2
+        for _ in 0..<pagesStorage.count {
+            let dot = NSView(frame: NSRect(x: x, y: 12 + (28 - dotSize) / 2, width: dotSize, height: dotSize))
+            dot.wantsLayer = true
+            dot.layer?.cornerRadius = dotSize / 2
+            content.addSubview(dot)
+            dotViews.append(dot)
+            x += dotSize + spacing
+        }
     }
 
     private func showPage(_ index: Int) {
@@ -96,6 +113,9 @@ final class OnboardingWindowController: NSWindowController {
         currentPageIndex = index
         backButton.isHidden = index == 0
         nextButton.title = index == pagesStorage.count - 1 ? "Fertig" : "Weiter"
+        for (i, dot) in dotViews.enumerated() {
+            dot.layer?.backgroundColor = (i == index ? DesignTokens.accent : DesignTokens.borderStrong).cgColor
+        }
 
         if index == 1 { refreshPermissionStatus() }
     }

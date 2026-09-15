@@ -19,6 +19,18 @@ final class StatusItemController: NSObject {
     private let onQuit: () -> Void
 
     private var pausedUntil: Date?
+    private var database: TalkRemindDatabase?
+    private var ringRefreshTimer: Timer?
+
+    /// The four discrete states from docs/design-brief.md §3.5. The ring
+    /// (V12, previously deferred — see PROGRESS.md) is additive on top of
+    /// these, not a replacement: it renders as a flat, unfilled circle for
+    /// `.noPermission`/`.paused` and as an accent arc proportional to
+    /// today's dictation share for `.still`/`.activeFlash`.
+    private enum GlyphState {
+        case noPermission, still, activeFlash, paused
+    }
+    private var glyphState: GlyphState = .noPermission
 
     init(
         onShowDiagnostics: @escaping () -> Void,
@@ -42,14 +54,27 @@ final class StatusItemController: NSObject {
         super.init()
 
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "mic.slash.circle", accessibilityDescription: "TalkRemind")
-            button.image?.isTemplate = true
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
         buildMenu()
+        refreshIcon()
+    }
+
+    /// Wired once the sensing pipeline (and its database) exists —
+    /// `StatusItemController` is constructed before `RunCoordinator` in
+    /// `AppDelegate.applicationDidFinishLaunching`. Starts a light 60s
+    /// refresh so the ring tracks today's dictation share without needing
+    /// a dedicated notification for every stats change.
+    func setDatabase(_ database: TalkRemindDatabase?) {
+        self.database = database
+        refreshIcon()
+        ringRefreshTimer?.invalidate()
+        ringRefreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            self?.refreshIcon()
+        }
     }
 
     // MARK: - Click routing (V6)
@@ -147,22 +172,19 @@ final class StatusItemController: NSObject {
         permissionItem.title = trusted ? "Bedienungshilfen: erteilt" : "Bedienungshilfen: fehlt — Klick öffnet Systemeinstellungen"
         pausedUntil = nil
         pauseStatusItem.title = "Aktiv"
-        statusItem.button?.image = NSImage(
-            systemSymbolName: trusted ? "mic.circle" : "mic.slash.circle",
-            accessibilityDescription: "TalkRemind"
-        )
-        statusItem.button?.image?.isTemplate = true
+        glyphState = trusted ? .still : .noPermission
+        refreshIcon()
     }
 
-    /// Dezent-style indicator (F-STY-1), minimal placeholder version: a
-    /// brief icon swap. The full pulse animation and text-rotation lands
-    /// in Etappe 4.
+    /// Dezent-style indicator (F-STY-1): a brief icon swap plus, since V12,
+    /// the same ring the "still" state already shows.
     func flashNudgeIndicator() {
-        statusItem.button?.image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "TalkRemind: Hinweis")
+        glyphState = .activeFlash
+        refreshIcon()
         DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
             guard let self, self.pausedUntil == nil else { return } // don't clobber a paused icon that landed during the flash
-            self.statusItem.button?.image = NSImage(systemSymbolName: "mic.circle", accessibilityDescription: "TalkRemind")
-            self.statusItem.button?.image?.isTemplate = true
+            self.glyphState = .still
+            self.refreshIcon()
         }
     }
 
@@ -173,8 +195,77 @@ final class StatusItemController: NSObject {
     /// from the pause menu, same mechanism, same feedback.
     func showPausedIndicator(label: String, until: Date? = nil) {
         pausedUntil = until ?? .distantFuture
-        statusItem.button?.image = NSImage(systemSymbolName: "pause.circle.fill", accessibilityDescription: "TalkRemind: pausiert")
+        glyphState = .paused
         pauseStatusItem.title = label
+        refreshIcon()
+    }
+
+    // MARK: - Icon + ring (V12)
+
+    private func refreshIcon() {
+        let share = database?.todaysTotals().dictationShare
+        let image: NSImage
+        switch glyphState {
+        case .noPermission:
+            image = Self.statusImage(symbolName: "mic.slash", tint: .tertiaryLabelColor, ringShare: nil)
+        case .still:
+            image = Self.statusImage(symbolName: "mic", tint: .secondaryLabelColor, ringShare: share ?? 0)
+        case .activeFlash:
+            image = Self.statusImage(symbolName: "mic.fill", tint: DesignTokens.accentInk, ringShare: share ?? 0)
+        case .paused:
+            image = Self.statusImage(symbolName: "pause.fill", tint: DesignTokens.caution, ringShare: nil)
+        }
+        statusItem.button?.image = image
+    }
+
+    /// Draws the glyph inside a thin ring: a flat, unfilled track when
+    /// `ringShare` is nil (no-permission/paused — the ring is present but
+    /// carries no information), or a track plus an accent arc proportional
+    /// to `ringShare` (0...1) otherwise — "ohne Zahl, ohne Klick, nur ein
+    /// peripherer Eindruck" per docs/design-brief.md §3.5. Not a template
+    /// image (it has color), so it's redrawn on every state/appearance
+    /// change rather than relying on AppKit's automatic template tinting.
+    private static func statusImage(symbolName: String, tint: NSColor, ringShare: Double?) -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let ringWidth: CGFloat = 1.6
+            let ringRect = rect.insetBy(dx: ringWidth / 2 + 0.5, dy: ringWidth / 2 + 0.5)
+            let track = NSBezierPath(ovalIn: ringRect)
+            track.lineWidth = ringWidth
+            NSColor.tertiaryLabelColor.withAlphaComponent(0.5).setStroke()
+            track.stroke()
+
+            if let share = ringShare, share > 0 {
+                let clamped = min(1, max(0, share))
+                let arc = NSBezierPath()
+                arc.appendArc(
+                    withCenter: NSPoint(x: rect.midX, y: rect.midY),
+                    radius: ringRect.width / 2,
+                    startAngle: 90,
+                    endAngle: 90 - CGFloat(clamped) * 360,
+                    clockwise: true
+                )
+                arc.lineWidth = ringWidth
+                arc.lineCapStyle = .round
+                DesignTokens.accent.setStroke()
+                arc.stroke()
+            }
+
+            if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
+                let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .regular)
+                    .applying(.init(paletteColors: [tint]))
+                let tinted = symbol.withSymbolConfiguration(config) ?? symbol
+                let symbolSize = tinted.size
+                let symbolRect = NSRect(
+                    x: rect.midX - symbolSize.width / 2, y: rect.midY - symbolSize.height / 2,
+                    width: symbolSize.width, height: symbolSize.height
+                )
+                tinted.draw(in: symbolRect)
+            }
+            return true
+        }
+        image.isTemplate = false
+        return image
     }
 
     private func styleDisplayName(_ style: NudgeStyle) -> String {
