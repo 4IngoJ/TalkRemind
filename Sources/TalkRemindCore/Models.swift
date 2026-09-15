@@ -159,14 +159,21 @@ public struct DictationEvent: Codable {
     public var estimatedWords: Int
     public var tier: DetectionTier
     public var confidence: Double // 0...1, decreasing from tier 1 to tier 3
+    /// V13: how long the microphone was actually held for this event.
+    /// Only Tier 3 observes this directly (onset-to-offset); Tiers 1/2
+    /// fire on an instantaneous paste, so this is `0` there — a real,
+    /// observed duration is what makes a `speed_samples` row honest
+    /// rather than a second layer of guessing on top of `estimatedWords`.
+    public var durationSeconds: TimeInterval
 
-    public init(at: Date, targetBundleID: String, sourceApp: String, estimatedWords: Int, tier: DetectionTier, confidence: Double) {
+    public init(at: Date, targetBundleID: String, sourceApp: String, estimatedWords: Int, tier: DetectionTier, confidence: Double, durationSeconds: TimeInterval = 0) {
         self.at = at
         self.targetBundleID = targetBundleID
         self.sourceApp = sourceApp
         self.estimatedWords = estimatedWords
         self.tier = tier
         self.confidence = confidence
+        self.durationSeconds = durationSeconds
     }
 }
 

@@ -186,6 +186,55 @@ public final class TalkRemindDatabase {
         }
     }
 
+    /// F-STAT-2: the minimum total words per mode before a words-per-second
+    /// figure is trusted enough to show a time-savings number — matches
+    /// the PRD's "vor 2.000 gemessenen Wörtern je Modus wird keine Zahl
+    /// angezeigt." Below this, `timeSaved(...)` returns `nil` rather than
+    /// a number built on too little data.
+    public static let minimumWordsForSpeedEstimate = 2000
+
+    /// Words-per-second for one mode ("typed" or "dictated"), computed
+    /// from all stored `speed_samples` — not just today's, so the estimate
+    /// stays stable rather than jumping around on a slow day. `nil` until
+    /// `minimumWordsForSpeedEstimate` words have been recorded for that mode.
+    public func wordsPerSecond(mode: String) -> Double? {
+        do {
+            return try dbQueue.read { db in
+                guard let row = try Row.fetchOne(db, sql:
+                    "SELECT COALESCE(SUM(words), 0) as total_words, COALESCE(SUM(seconds), 0) as total_seconds FROM speed_samples WHERE mode = ?",
+                    arguments: [mode]) else { return nil }
+                let totalWords: Int = row["total_words"]
+                let totalSeconds: Double = row["total_seconds"]
+                guard totalWords >= Self.minimumWordsForSpeedEstimate, totalSeconds > 0 else { return nil }
+                return Double(totalWords) / totalSeconds
+            }
+        } catch {
+            TLog.error(.stats, "failed to read words-per-second", fields: ["mode": mode, "error": String(describing: error)])
+            return nil
+        }
+    }
+
+    /// F-STAT-2: seconds saved by dictating `dictatedWords` instead of
+    /// typing them, using this person's own measured speeds for both
+    /// modes. `nil` until both speeds are known (see
+    /// `minimumWordsForSpeedEstimate`) — the PRD is explicit that an
+    /// unproven number must never be shown as if it were measured.
+    public func timeSaved(dictatedWords: Int) -> TimeInterval? {
+        guard dictatedWords > 0,
+              let typedWPS = wordsPerSecond(mode: "typed"),
+              let dictatedWPS = wordsPerSecond(mode: "dictated"),
+              typedWPS > 0, dictatedWPS > 0 else { return nil }
+        let timeIfTyped = Double(dictatedWords) / typedWPS
+        let timeActuallyDictating = Double(dictatedWords) / dictatedWPS
+        return max(0, timeIfTyped - timeActuallyDictating)
+    }
+
+    /// Convenience for the stats popover: time saved on this week's actual
+    /// dictated words, using `weeklyTotals` for the word count.
+    public func timeSavedThisWeek(now: Date = Date()) -> TimeInterval? {
+        timeSaved(dictatedWords: weeklyTotals(now: now).dictatedWords)
+    }
+
     // MARK: - Export & erase (F-STAT-5)
 
     /// Exports every table as JSON, one array per table, under a single

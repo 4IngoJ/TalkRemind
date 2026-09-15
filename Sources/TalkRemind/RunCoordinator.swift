@@ -253,6 +253,15 @@ final class RunCoordinator {
         ])
         database?.recordDictationEvent(event)
 
+        // V13: only Tier 3 carries a real observed duration (onset-to-
+        // offset mic occupancy) — Tiers 1/2 fire on an instantaneous
+        // paste, so recording a "speed" sample there would just be
+        // dividing an estimate by zero seconds. A real (words, seconds)
+        // pair is what makes `Database.wordsPerSecond` honest.
+        if event.durationSeconds > 0 {
+            database?.recordSpeedSample(mode: "dictated", words: event.estimatedWords, seconds: event.durationSeconds)
+        }
+
         // If a nudge was recently shown in this app, this dictation likely
         // followed it — feeds the adaptive policy (F-ADP-4/F-ADP-1).
         if let lastNudgeIndex = history.recentNudges.lastIndex(where: { $0.bundleID == event.targetBundleID && $0.followed == nil }) {
@@ -331,6 +340,14 @@ final class RunCoordinator {
             // F-RUN-4: every completed run is persisted, nudged or not —
             // this is what the Rückspiel-Simulator (F-SET-3) replays later.
             database?.recordTypingRun(run, nudged: run.nudgeShownInThisRun)
+            // V13: only genuine "chose to type" runs count toward the typed
+            // speed — a correction-after-paste run is someone fixing a
+            // transcription error, not a representative typing speed, and
+            // would bias the estimate down.
+            if !run.isCorrectionAfterPaste, run.charCount >= 20, run.duration >= 2 {
+                let words = max(1, Int(Double(run.charCount) / 5.7))
+                database?.recordSpeedSample(mode: "typed", words: words, seconds: run.duration)
+            }
         case .none:
             break
         }

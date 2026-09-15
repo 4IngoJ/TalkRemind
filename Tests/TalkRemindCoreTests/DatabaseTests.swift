@@ -112,6 +112,47 @@ final class DatabaseTests: XCTestCase {
         XCTAssertEqual(totals.dictatedWords, 0)
     }
 
+    // MARK: V13 time savings
+
+    func testWordsPerSecondNilBelowMinimumWords() throws {
+        let db = try makeInMemoryDB()
+        db.recordSpeedSample(mode: "typed", words: 500, seconds: 100) // below the 2000-word floor
+        XCTAssertNil(db.wordsPerSecond(mode: "typed"))
+    }
+
+    func testWordsPerSecondComputedAboveMinimumWords() throws {
+        let db = try makeInMemoryDB()
+        // 2500 words over 500 seconds = 5 words/sec, split across two samples.
+        db.recordSpeedSample(mode: "typed", words: 1500, seconds: 300)
+        db.recordSpeedSample(mode: "typed", words: 1000, seconds: 200)
+        XCTAssertEqual(db.wordsPerSecond(mode: "typed") ?? -1, 5.0, accuracy: 0.001)
+    }
+
+    func testTimeSavedNilWithoutBothSpeeds() throws {
+        let db = try makeInMemoryDB()
+        db.recordSpeedSample(mode: "typed", words: 3000, seconds: 600) // only typed speed known
+        XCTAssertNil(db.timeSaved(dictatedWords: 100))
+    }
+
+    func testTimeSavedComputesRealDifference() throws {
+        let db = try makeInMemoryDB()
+        db.recordSpeedSample(mode: "typed", words: 3000, seconds: 3000)     // 1 word/sec typed
+        db.recordSpeedSample(mode: "dictated", words: 3000, seconds: 1000) // 3 words/sec dictated
+        // 300 dictated words: typing them would take 300s, dictating took 100s -> 200s saved.
+        let saved = db.timeSaved(dictatedWords: 300)
+        XCTAssertEqual(saved ?? -1, 200, accuracy: 0.01)
+    }
+
+    func testTimeSavedNeverNegative() throws {
+        let db = try makeInMemoryDB()
+        // Deliberately implausible: "dictated" faster is normal, but guard
+        // against a negative result if dictated ever measured slower.
+        db.recordSpeedSample(mode: "typed", words: 3000, seconds: 1000)    // 3 words/sec
+        db.recordSpeedSample(mode: "dictated", words: 3000, seconds: 3000) // 1 word/sec
+        let saved = db.timeSaved(dictatedWords: 100)
+        XCTAssertEqual(saved ?? -1, 0, accuracy: 0.01)
+    }
+
     func testMigrationIsIdempotent() throws {
         // Opening the same on-disk file twice must not fail (migrator re-runs safely).
         let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("talkremind-test-\(UUID().uuidString).sqlite")

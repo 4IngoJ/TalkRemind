@@ -1,24 +1,32 @@
 import AppKit
 import TalkRemindCore
 
-/// F-STAT-1 groundwork: today's typed/dictated word counts and share,
-/// shown in a plain popover. The wider dashboard (wochenverlauf, Serie)
-/// is deferred to Etappe 3 per bauplan §5 — this exists now mainly to
-/// give the database numbers somewhere visible besides the log file.
+/// F-STAT-1 + V13: today's typed/dictated word counts and share, with the
+/// week's time savings as the headline once enough data exists to trust
+/// it — review-und-verbesserungen.md V13: "Diese Woche 34 Minuten
+/// gespart ist die einzige Zahl, die den Kaufpreis rechtfertigt."
 final class StatsPopoverController: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
     private let database: TalkRemindDatabase?
-    private let label = NSTextField(wrappingLabelWithString: "")
+    private let headlineLabel = NSTextField(wrappingLabelWithString: "")
+    private let detailLabel = NSTextField(wrappingLabelWithString: "")
 
     init(database: TalkRemindDatabase?) {
         self.database = database
         super.init()
 
-        let container = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 110))
-        label.frame = NSRect(x: 12, y: 12, width: 236, height: 86)
-        label.font = .systemFont(ofSize: 12)
-        label.maximumNumberOfLines = 6
-        container.addSubview(label)
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 140))
+
+        headlineLabel.frame = NSRect(x: 14, y: 96, width: 252, height: 36)
+        headlineLabel.font = .boldSystemFont(ofSize: 16)
+        headlineLabel.maximumNumberOfLines = 2
+        container.addSubview(headlineLabel)
+
+        detailLabel.frame = NSRect(x: 14, y: 12, width: 252, height: 80)
+        detailLabel.font = .systemFont(ofSize: 12)
+        detailLabel.textColor = .secondaryLabelColor
+        detailLabel.maximumNumberOfLines = 6
+        container.addSubview(detailLabel)
 
         popover.contentSize = container.frame.size
         popover.behavior = .transient
@@ -35,17 +43,32 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
 
     private func refreshText() {
         guard let database else {
-            label.stringValue = "Datenbank nicht verfügbar — siehe Diagnose."
+            headlineLabel.stringValue = "Statistik"
+            detailLabel.stringValue = "Datenbank nicht verfügbar — siehe Diagnose."
             return
         }
+
+        // V13: the headline is the week's time savings, once trustworthy.
+        if let savedSeconds = database.timeSavedThisWeek(), savedSeconds >= 60 {
+            let minutes = Int((savedSeconds / 60).rounded())
+            headlineLabel.stringValue = "Diese Woche \(minutes) Minuten gespart"
+            headlineLabel.textColor = .labelColor
+        } else if database.wordsPerSecond(mode: "typed") == nil || database.wordsPerSecond(mode: "dictated") == nil {
+            headlineLabel.stringValue = "Zeitersparnis wird noch gemessen"
+            headlineLabel.textColor = .secondaryLabelColor
+        } else {
+            headlineLabel.stringValue = "Noch keine nennenswerte Ersparnis diese Woche"
+            headlineLabel.textColor = .secondaryLabelColor
+        }
+
         let totals = database.todaysTotals()
         var text = "Heute getippt: \(totals.typedWords) Wörter\n"
         text += "Heute diktiert: \(totals.dictatedWords) Wörter\n"
         if let share = totals.dictationShare {
-            text += "Diktat-Anteil: \(Int(share * 100))%"
+            text += "Diktat-Anteil heute: \(Int(share * 100))%"
         } else {
-            text += "Diktat-Anteil: noch keine Daten"
+            text += "Diktat-Anteil heute: noch keine Daten"
         }
-        label.stringValue = text
+        detailLabel.stringValue = text
     }
 }
