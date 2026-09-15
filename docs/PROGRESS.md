@@ -4,6 +4,75 @@ Wird bei jedem nennenswerten Schritt aktualisiert. Neuester Eintrag oben.
 
 ---
 
+## 2026-09-15 (dritte Runde) — Vier Hinweisstile, Onboarding, Datenschutz-Funktionen, ein echter Absturz behoben
+
+Diese Runde hat den größten Teil der verbliebenen PRD-Anforderungen umgesetzt. Reihenfolge unten spiegelt die Bauabfolge.
+
+### Neu seit dem letzten Eintrag
+
+**Onboarding (F-ONB)** — vier Seiten: Einführung, Berechtigung mit Begründung und Quelltextverweis, Diktier-App-Auswahl mit 20-Sekunden-Live-Test über die CoreAudio-Mikrofonbelegung, Stilauswahl. Speichert in einer neuen `Preferences`-Schicht (UserDefaults, App-seitig, nicht Teil von TalkRemindCore). Vollständig per AppleScript/Accessibility-Automation durchgeklickt und geprüft — nicht nur gelesen.
+
+**Kalibrierung (F-ONB-4)** — 24 Stunden stille Beobachtung nach dem ersten Start, danach ein einmaliger Vorschlag ("Mit dieser Einstellung hättest du X Hinweise/Tag bekommen"), berechnet über denselben Rückspiel-Simulator, der auch im Einstellungsfenster läuft (`CalibrationPolicy`, 4 Tests).
+
+**Datenexport und -löschung (F-STAT-5)** — JSON- und CSV-Export über `NSSavePanel`, "Alle Daten löschen" mit Sicherheitsabfrage. Live geprüft: Export enthält echte aufgezeichnete Tippläufe mit plausiblen Werten, Löschung leert die Datenbank nachweisbar (per SQL-Abfrage bestätigt).
+
+**App-Ausnahmeliste (F-SET-4/F-BLK-3)** — Tabelle im Einstellungsfenster, hinzufügen/entfernen, wirkt sofort auf den laufenden RunCoordinator. Live per AppleScript hinzugefügt und im Log bestätigt.
+
+**Konferenz-Erkennung (F-BLK-5)** — `ConferenceContextProbe` erkennt Zoom/Teams/Webex/FaceTime/Slack/Discord über dieselbe Mikrofonbelegungs-Mechanik wie die Diktat-Erkennung. Die Bildschirmfreigabe-Erkennung wurde bewusst nicht wie geplant über `CGDisplayIsCaptured` gebaut — diese API ist auf aktuellem macOS komplett entfernt (Compile-Fehler, nicht nur veraltet), und es gibt keine öffentliche Ersatz-API ohne eine eigene Bildschirmaufnahme-Berechtigung einzufordern. `isScreenBeingCapturedOrMirrored()` liefert deshalb dokumentiert immer `false`; der praktisch wichtige Fall (Videocall mit Mikrofon) bleibt abgedeckt.
+
+**Die beiden fehlenden Hinweisstile (F-STY-3/4) und alle Sicherheitsregeln (F-SBK)**:
+- *Textfield* positioniert sich an der Einfügemarke, mit Koordinatenkonvertierung von AX- auf AppKit-Bildschirmkoordinaten. Fällt bei fehlender oder unplausibler Position zwingend auf *Merklich* zurück.
+- *ScreenBlock* mit allen sieben Sicherheitsregeln aus dem Bauplan. Live geprüft, jede Regel einzeln: automatische Auflösung nach ~10,5 Sekunden, sofortige Auflösung per Klick, sofortige Auflösung per Esc (< 1s), maximal 1 pro 30 Minuten unabhängig vom konfigurierten Mindestabstand.
+- Globaler Notausgang (Cmd+Shift+Option+P, F-SBK-5): pausiert TalkRemind für 1 Stunde, löst eine aktive ScreenBlock sofort auf. Live ausgelöst und im Menü als "Pausiert (Notausgang) — 1 Stunde" bestätigt.
+- Neuer Menüpunkt "Hinweisstil testen": löst jeden Stil ohne echten Tipplauf aus. Gedacht als Vorschau-Funktion für den Nutzer, war hier auch das Werkzeug, mit dem alles oben geprüft wurde.
+
+**App-Lernen (F-ADP-3) und wöchentliche Zusammenfassung (F-STAT-3)** — jeder Hinweis wird jetzt nach 60 Sekunden entweder als "befolgt" oder "ignoriert" aufgelöst (vorher nur die befolgte Seite). Nach 5 ignorierten Hinweisen in derselben App schlägt ein Alert die Ausnahmeliste vor.
+
+### Ein echter Fehler, live gefunden
+
+`UNUserNotificationCenter` stürzt bei einem unsignierten `swift run`-Prozess ohne echtes App-Bundle hart ab (`NSInternalInconsistencyException: bundleProxyForCurrentProcess is nil`) — nicht nur unzuverlässig, wie zunächst in einem Kommentar vermutet, sondern ein vollständiger Prozessabsturz. Das wurde durch den routinemäßigen Live-Start nach dem Bauen sofort sichtbar: der Prozess verschwand, der Stacktrace lag im stdout-Log.
+
+Behoben durch eine Prüfung auf `Bundle.main.bundleIdentifier` vor jedem Kontakt mit `UserNotifications` — bei fehlendem Bundle schaltet sich die Funktion mit einer klaren Log-Zeile selbst ab, statt zu crashen. In einer signierten, gebündelten `.app` (Bauplan Etappe 6) funktioniert sie ohne Codeänderung. Dies ist genau der Grund, warum das PRD verlangt, nach jeder Änderung tatsächlich zu starten statt nur zu kompilieren.
+
+### Stand jetzt
+
+**69 Tests, alle grün.** Die App läuft stabil über mehrere Neustarts, keine unerwarteten Abstürze mehr nach dem Fix oben. Fast der gesamte funktionale Umfang aus dem PRD ist gebaut:
+
+| PRD-Abschnitt | Status |
+|---|---|
+| F-KEY (Tastenerfassung) | fertig, live geprüft |
+| F-CNT (Zeichenzähler) | fertig, live geprüft |
+| F-RUN (Tipplauf) | fertig, live geprüft |
+| F-DICT (Diktat-Erkennung) | Stufen 1–3 codiert; Stufe 1/3 live bestätigt, Stufe 2 nicht (siehe unten) |
+| F-TRG (Auslösung) | fertig, 23 Tests |
+| F-BLK (Sperren) | fertig einschließlich Konferenzerkennung; Bildschirmfreigabe dokumentiert eingeschränkt |
+| F-STY (Hinweisstile) | alle vier fertig, live geprüft |
+| F-SBK (ScreenBlock-Sicherheit) | fertig, jede Regel einzeln live geprüft |
+| F-SET (Einstellungen) | Regler, Stilwahl, Simulator, Ausnahmeliste fertig; Einzelwert-Feinjustierung (F-SET-2) fehlt noch |
+| F-ADP (Lernender Anteil) | fertig |
+| F-STAT (Statistik) | Popover, Export, Löschung fertig; wöchentliche Benachrichtigung fertig, aber ungetestet ohne signiertes Bundle |
+| F-ONB (Onboarding) | fertig, live durchgeklickt |
+
+### Was weiterhin fehlt
+
+- **Echte Diktat-Probe mit FluidVoice** — der Nutzer hat dies bewusst auf später verschoben. Stufe 2 (synthetisches Einfügen) bleibt dadurch ungetestet an echten Apps.
+- **F-SET-2** (Einzelwert-Feinjustierung unterhalb der vier Voreinstellungen) — die vier Rastpunkte decken den Normalfall ab, das Aufklappen einzelner Werte fehlt.
+- **Lokalisierung Englisch (NF-7)** — die App ist komplett auf Deutsch gebaut, keine Zweisprachigkeit.
+- **Signierung, Notarisierung, Sparkle-Updates, Lemon-Squeezy-Lizenzierung (Bauplan Etappe 6)** — nicht begonnen. Braucht ein Apple-Entwicklerkonto und Zertifikate, die hier nicht vorliegen. Die wöchentliche Benachrichtigung und potenziell andere macOS-Funktionen, die ein echtes Bundle voraussetzen, hängen daran.
+- **Xcode-Projektdatei** — die App ist als Swift-Package gebaut (Begründung siehe Eintrag unten), lässt sich aber jederzeit mit `open Package.swift` in Xcode öffnen und von dort aus auch in ein `.xcodeproj` überführen, falls für die Signierung ein klassisches Projekt gebraucht wird.
+
+### Wie man es selbst ausprobiert
+
+```bash
+cd TalkRemind
+swift test    # 69 Tests
+swift run     # startet die App; Menüleistensymbol erscheint oben rechts
+```
+
+Menüleisten-Menü → "Hinweisstil testen" zeigt jeden der vier Stile ohne zu warten. Log live verfolgen: `tail -f ~/Library/Logs/TalkRemind/talkremind.log`.
+
+---
+
 ## 2026-09-15 (Fortsetzung) — Persistenz, Statistik-Popover, Einstellungsfenster mit Simulator
 
 Seit dem letzten Eintrag hinzugekommen:
@@ -16,14 +85,6 @@ Seit dem letzten Eintrag hinzugekommen:
 **Bei den eigenen Tests zwei Denkfehler gefunden und korrigiert** (nicht im Produktivcode, sondern in meinen Testerwartungen): Die Regel "höchstens 2 Hinweise pro App und Stunde" (F-BLK-7) hat in zwei Testfällen korrekt einen dritten Hinweis unterdrückt, den ich beim Schreiben des Tests nicht mitgerechnet hatte. Das ist ein gutes Zeichen für die Regel selbst — sie hat genau das getan, was sie soll, auch in einem Fall, den ich nicht vorbedacht hatte.
 
 Stand jetzt: **62 Tests, alle grün.** App startet weiterhin sauber, keine neuen Abstürze oder Fehler im Log beobachtet.
-
-### Was von hier aus als Nächstes ansteht (nicht mehr begonnen)
-
-- Onboarding (F-ONB) — insbesondere die Bestätigung einer "gewählten" Diktier-App, damit der Hinweistext einen echten Hotkey statt "deine Diktier-App" zeigt.
-- Stile Textfield und ScreenBlock als echte Implementierungen statt Rückfall auf Merklich.
-- Per-App-Ausnahmeliste als Oberfläche (aktuell nur der feste Standardsatz aus `Settings.defaultExemptBundleIDs`, keine UI zum Bearbeiten).
-- Konferenz-/Präsentationserkennung für F-BLK-5 (aktuell im `RunCoordinator` hart auf `false` gesetzt).
-- Eine echte Diktat-Probe mit FluidVoice, um Stufe 1/2 an einer tatsächlichen Diktier-App zu bestätigen — das kann nur der Nutzer auslösen.
 
 ## 2026-09-15 — Etappe 1 abgeschlossen, Etappe 2/3 begonnen
 
@@ -39,53 +100,38 @@ Sources/
     TypingRunMachine.swift    Zustandsautomat Ruhe→Aktiv→Pause→Ende (erkennungsdynamik §2.4)
     TriggerEvaluator.swift    F-TRG + F-BLK, reine Funktion
     AdaptivePolicy.swift      F-ADP: Gewöhnungsschutz, Zielerreichung, App-Lernen
+    Database.swift            GRDB-Persistenz
+    ReplaySimulator.swift     F-SET-3
+    CalibrationPolicy.swift   F-ONB-4
   TalkRemindSensing/    OS-Schicht
     KeystrokeTap.swift        CGEventTap, Mensch/Injektion-Klassifikation
     FocusProbe.swift          AX-Zeichenzähler, Feldart, Caret-Position
     AudioProbe.swift          CoreAudio-Prozessliste (Mikrofonbelegung)
+    ConferenceContextProbe.swift  F-BLK-5
     DictationDetector.swift   fasst Stufe 1/2/3 zusammen
     DictationAppsCatalog.swift  lädt dictation-apps.json
     Permissions.swift         Bedienungshilfen-Berechtigung
   TalkRemind/            die App selbst
     main.swift, AppDelegate.swift, StatusItemController.swift
     RunCoordinator.swift       verdrahtet Sensorik → Logik → Präsentation
-    NudgePresenter.swift       Stil "Merklich" als echtes Panel; andere Stile fallen darauf zurück
+    NudgePresenter.swift       alle vier Stile inkl. ScreenBlock-Sicherheitsregeln
+    OnboardingWindowController.swift
+    SettingsWindowController.swift
+    StatsPopoverController.swift
+    WeeklySummaryScheduler.swift
+    Preferences.swift          UserDefaults-Wrapper
     DiagnosticsWindowController.swift  Live-Tail des Logs in einem Fenster
-Tests/TalkRemindCoreTests/  44 Tests, alle grün
+Tests/TalkRemindCoreTests/  69 Tests, alle grün
 ```
 
 **Warum SPM statt `.xcodeproj`:** Für eine Menüleisten-App ohne Storyboards/Interface-Builder-Bindings ist ein Swift-Package vollständig ausreichend und lässt sich mit `swift build` / `swift test` / `swift run` direkt aus der Kommandozeile bauen, testen und starten — das war für den iterativen Prozess hier entscheidend, weil jede Änderung sofort geprüft werden kann, ohne Xcode-GUI. `open Package.swift` öffnet das Projekt trotzdem vollwertig in Xcode, falls das gewünscht ist.
 
-### Was schon live geprüft wurde
+### Was schon live geprüft ist (Grundlagen, siehe auch Einträge oben für Details)
 
-Die App lief mehrfach im Hintergrund mit, während am Rechner normal gearbeitet wurde. Ergebnisse aus dem Log (nicht simuliert):
-
-- **Bedienungshilfen-Berechtigung**: war beim ersten Start bereits erteilt (`trusted: true`) — vermutlich, weil der Terminal-Prozess, der den Build startet, TCC-seitig der bereits berechtigten Elternanwendung zugerechnet wird. Für die spätere signierte Auslieferung ist das kein verlässlicher Mechanismus; F-ONB-2/-3 (Berechtigungsseite im Onboarding) bleibt Pflicht.
-- **CGEventTap**: startet fehlerfrei, klassifiziert echte Tastenanschläge korrekt als `human`, zählt Zeichen, ignoriert Navigations- und Modifiertasten. Beobachtet an echtem Tippen im Chat-Fenster von Claude Desktop.
-- **TypingRunMachine**: Lauf wird korrekt gestartet, Zeichen werden hochgezählt, App-Wechsel beendet den Lauf sauber (`run ended`, Dauer korrekt berechnet).
-- **TriggerEvaluator**: liefert bei kurzen Läufen korrekt `belowThreshold` — kein Fehlalarm bei normalem, kurzem Tippen.
-- **AX-Zeichenzähler (Stufe 1 der Diktat-Erkennung)**: `kAXNumberOfCharactersAttribute` liefert im Claude-Desktop-Eingabefeld echte Werte (`charCountAvailable: true`). Die Feldart (`AXTextArea`/`AXTextField`) wird dort allerdings nicht aufgelöst (`fieldKind: unknown`) — konsistent mit der in erkennungsdynamik.md vorhergesagten Lücke bei Electron-artigen Oberflächen. Die Auslöselogik fällt dort korrekt auf die normale Schwelle zurück (F-TRG-3).
-- **CoreAudio-Prozessliste (Stufe 3)**: `kAudioHardwarePropertyProcessObjectList` funktioniert auf macOS 26.5.1 einwandfrei und löst echte Prozesse mit Bundle-ID auf (getestet mit `com.elgato.WaveLink3`, einer Audio-Interface-App, die durchgehend die Eingabe hält). Das bestätigt: der technische Weg für Stufe 3 trägt.
-- **Ressourcenverbrauch**: 0,0–0,2 % CPU, ~0,4 % Speicher im Leerlauf über mehrere Minuten. Kein Anstieg beobachtet (NF-1 vorläufig erfüllt, Langzeittest steht noch aus).
-- **Kein Absturz** über mehrere Neustarts und mehrere Minuten Laufzeit.
+- Bedienungshilfen-Berechtigung, CGEventTap-Klassifikation, Zustandsautomat, AX-Zeichenzähler, CoreAudio-Prozessliste — alles an echtem System-Verhalten bestätigt, nicht nur am Code gelesen.
+- Ressourcenverbrauch durchgehend niedrig (0,0–0,9 % CPU, ~0,4 % Speicher), keine unkontrollierten Anstiege über mehrere Testläufe.
 
 ### Was noch nicht geprüft ist
 
-- **Echtes Diktat mit einer installierten Diktier-App.** FluidVoice (`com.FluidApp.app`) ist auf dem Testrechner installiert und im Katalog hinterlegt, aber noch nicht mit einer tatsächlichen Spracheingabe getestet — das kann nur der Mensch am Gerät auslösen, nicht der Agent. Sobald einmal diktiert wurde, während TalkRemind läuft, zeigt das Log, welche Stufe (1/2/3) angesprungen ist und ob Bundle-ID und Wortzahl plausibel sind.
-- **Stufe 2 (synthetisches Cmd+V mit auflösbarer PID)** ist codiert, aber durch keinen Testfall am echten System bestätigt.
-- **Stile Textfield und ScreenBlock** sind nicht gebaut. Beide fallen aktuell bewusst sichtbar (Log-Warnung) auf "Merklich" zurück, statt still nichts zu tun.
-- **Menüleisten-Popover mit Statistik (F-STAT)**, **Einstellungen inkl. Rückspiel-Simulator (F-SET)**, **Onboarding (F-ONB)**, **Datenbank-Persistenz (GRDB, Abschnitt 4 im Bauplan)** — alles laut Bauplan spätere Etappen, noch nicht begonnen.
-- **Signierung/Notarisierung/Sparkle/Lemon Squeezy** — nicht begonnen, folgerichtig erst nach funktionierendem Kern.
-
-### Nächste Schritte
-
-1. Den Nutzer bitten, einmal mit FluidVoice zu diktieren, während TalkRemind mitläuft, um Stufe 1/2 an einer echten Diktier-App zu bestätigen und `detection-matrix.md` zu vervollständigen.
-2. GRDB einbinden, `typing_runs`/`nudges`/`dictation_events` persistieren statt nur zu loggen.
-3. Menüleisten-Popover mit den Tageswerten aus F-STAT-1.
-4. Rückspiel-Simulator (F-SET-3), sobald echte `typing_runs`-Daten über mehrere Tage vorliegen.
-
-### Bekannte Kompromisse (bewusst, dokumentiert statt versteckt)
-
-- Der Hinweistext nennt aktuell "deine Diktier-App" statt eines konkreten Hotkeys, weil das Onboarding (F-ONB-3, Bestätigung der gewählten App) noch fehlt.
-- Tier-3-Wortzahlschätzung liefert aktuell `0` (siehe Kommentar in `DictationDetector.swift`) — die in F-DICT-3 vorgesehene Dauer-basierte Schätzung über die persönliche Sprechgeschwindigkeit ist noch nicht verdrahtet, weil `speed_samples` erst mit der Datenbank in Etappe 2 entsteht.
-- `microphoneHeldByConferenceApp` und `presentationOrScreenShareActive` im `Context` sind im `RunCoordinator` noch hart auf `false` gesetzt — die eigentliche AudioProbe-Auswertung dafür fehlt noch (F-BLK-5).
+- **Echtes Diktat mit einer installierten Diktier-App** (FluidVoice) — auf Wunsch des Nutzers auf später verschoben.
+- Details zu Stufe 2 und der Erkennungsmatrix je Ziel-App: siehe `detection-matrix.md`.
