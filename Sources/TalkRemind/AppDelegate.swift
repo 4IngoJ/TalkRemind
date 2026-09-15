@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var runCoordinator: RunCoordinator?
     private var permissionCheckTimer: Timer?
     private let nudgePresenter = NudgePresenter()
+    private var statsPopoverController: StatsPopoverController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         TLog.info(.app, "TalkRemind launching", fields: ["logFile": TLog.logFileURL.path])
@@ -17,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let status = StatusItemController(
             onShowDiagnostics: { [weak diagnostics] in diagnostics?.show() },
+            onShowStats: { [weak self] in self?.showStats() },
             onQuit: { NSApp.terminate(nil) }
         )
         statusItemController = status
@@ -54,7 +56,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         coordinator.start()
         runCoordinator = coordinator
+        statsPopoverController = StatsPopoverController(database: coordinator.db)
         TLog.notice(.app, "sensing pipeline started")
+    }
+
+    private func showStats() {
+        guard let button = statusItemController?.button else { return }
+        statsPopoverController?.show(relativeTo: button.bounds, of: button)
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -1,0 +1,215 @@
+import Foundation
+import GRDB
+
+/// The durable record of everything TalkRemind observes and decides.
+/// Schema matches bauplan.md §4 exactly — this is deliberate: the
+/// Rückspiel-Simulator (F-SET-3) replays `TriggerEvaluator` unchanged over
+/// `typing_runs` rows, so the stored shape and the live decision inputs
+/// must never drift apart.
+///
+/// Retention (bauplan §4): typing_runs 30 days, minute_stats 400 days
+/// (verdichtet auf Tageswerte — not yet implemented, tracked in PROGRESS.md),
+/// nudges and dictation_events 90 days.
+public final class TalkRemindDatabase {
+    public let dbQueue: DatabaseQueue
+
+    public static func openDefault() throws -> TalkRemindDatabase {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support")
+        let dir = base.appendingPathComponent("TalkRemind", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dbURL = dir.appendingPathComponent("talkremind.sqlite")
+        return try TalkRemindDatabase(path: dbURL.path)
+    }
+
+    public init(path: String) throws {
+        dbQueue = try DatabaseQueue(path: path)
+        try migrator.migrate(dbQueue)
+        TLog.info(.stats, "database opened", fields: ["path": path])
+    }
+
+    private var migrator: DatabaseMigrator {
+        var migrator = DatabaseMigrator()
+
+        migrator.registerMigration("v1_initial_schema") { db in
+            try db.create(table: "minute_stats") { t in
+                t.column("minute_start", .integer).notNull()
+                t.column("bundle_id", .text).notNull()
+                t.column("human_chars", .integer).notNull().defaults(to: 0)
+                t.column("injected_chars", .integer).notNull().defaults(to: 0)
+                t.column("dictation_ms", .integer).notNull().defaults(to: 0)
+                t.primaryKey(["minute_start", "bundle_id"])
+            }
+
+            try db.create(table: "typing_runs") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("started_at", .integer).notNull()
+                t.column("ended_at", .integer).notNull()
+                t.column("bundle_id", .text).notNull()
+                t.column("chars", .integer).notNull()
+                t.column("field_kind", .text).notNull()
+                t.column("after_paste", .boolean).notNull()
+                t.column("nudged", .boolean).notNull()
+            }
+            try db.create(index: "idx_runs_time", on: "typing_runs", columns: ["started_at"])
+
+            try db.create(table: "nudges") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("at", .integer).notNull()
+                t.column("bundle_id", .text).notNull()
+                t.column("style", .text).notNull()
+                t.column("fell_back", .boolean).notNull().defaults(to: false)
+                t.column("suppressed_by", .text)
+                t.column("followed", .boolean)
+            }
+
+            try db.create(table: "dictation_events") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("at", .integer).notNull()
+                t.column("bundle_id", .text).notNull()
+                t.column("source_app", .text).notNull()
+                t.column("words", .integer).notNull()
+                t.column("tier", .integer).notNull()
+                t.column("confidence", .double).notNull()
+            }
+
+            try db.create(table: "speed_samples") { t in
+                t.autoIncrementedPrimaryKey("id")
+                t.column("at", .integer).notNull()
+                t.column("mode", .text).notNull() // 'typed' | 'dictated'
+                t.column("words", .integer).notNull()
+                t.column("seconds", .double).notNull()
+            }
+        }
+
+        return migrator
+    }
+
+    // MARK: - Writes
+
+    public func recordTypingRun(_ run: TypingRun, nudged: Bool) {
+        do {
+            try dbQueue.write { db in
+                try db.execute(
+                    sql: """
+                    INSERT INTO typing_runs (started_at, ended_at, bundle_id, chars, field_kind, after_paste, nudged)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    arguments: [
+                        run.startedAt.timeIntervalSince1970, run.lastCharAt.timeIntervalSince1970,
+                        run.bundleID, run.charCount, run.fieldKind.rawValue, run.isCorrectionAfterPaste, nudged
+                    ]
+                )
+            }
+        } catch {
+            TLog.error(.stats, "failed to record typing run", fields: ["error": String(describing: error)])
+        }
+    }
+
+    public func recordNudge(_ record: NudgeRecord, suppressedBy: String? = nil, fellBack: Bool = false) {
+        do {
+            try dbQueue.write { db in
+                try db.execute(
+                    sql: """
+                    INSERT INTO nudges (at, bundle_id, style, fell_back, suppressed_by, followed)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    arguments: [record.at.timeIntervalSince1970, record.bundleID, record.style.rawValue, fellBack, suppressedBy, record.followed]
+                )
+            }
+        } catch {
+            TLog.error(.stats, "failed to record nudge", fields: ["error": String(describing: error)])
+        }
+    }
+
+    public func recordDictationEvent(_ event: DictationEvent) {
+        do {
+            try dbQueue.write { db in
+                try db.execute(
+                    sql: """
+                    INSERT INTO dictation_events (at, bundle_id, source_app, words, tier, confidence)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    arguments: [event.at.timeIntervalSince1970, event.targetBundleID, event.sourceApp, event.estimatedWords, event.tier.rawValue, event.confidence]
+                )
+            }
+        } catch {
+            TLog.error(.stats, "failed to record dictation event", fields: ["error": String(describing: error)])
+        }
+    }
+
+    public func recordSpeedSample(mode: String, words: Int, seconds: TimeInterval) {
+        do {
+            try dbQueue.write { db in
+                try db.execute(
+                    sql: "INSERT INTO speed_samples (at, mode, words, seconds) VALUES (?, ?, ?, ?)",
+                    arguments: [Date().timeIntervalSince1970, mode, words, seconds]
+                )
+            }
+        } catch {
+            TLog.error(.stats, "failed to record speed sample", fields: ["error": String(describing: error)])
+        }
+    }
+
+    // MARK: - Reads (F-STAT / F-SET-3 groundwork)
+
+    public struct DailyTotals {
+        public let typedWords: Int
+        public let dictatedWords: Int
+        public var dictationShare: Double? {
+            let total = typedWords + dictatedWords
+            guard total > 0 else { return nil }
+            return Double(dictatedWords) / Double(total)
+        }
+    }
+
+    /// F-STAT-1 groundwork: today's typed vs. dictated word counts.
+    /// Typed words are estimated from `typing_runs.chars` using the fixed
+    /// 5.7 chars/word default until enough `speed_samples` exist to refine
+    /// it (F-DICT-3) — the same average the DictationDetector uses.
+    public func todaysTotals(now: Date = Date(), averageWordLength: Double = 5.7) -> DailyTotals {
+        let startOfDay = Calendar.current.startOfDay(for: now).timeIntervalSince1970
+        do {
+            return try dbQueue.read { db in
+                let typedChars = try Int.fetchOne(db, sql:
+                    "SELECT COALESCE(SUM(chars), 0) FROM typing_runs WHERE started_at >= ? AND after_paste = 0",
+                    arguments: [startOfDay]) ?? 0
+                let dictatedWords = try Int.fetchOne(db, sql:
+                    "SELECT COALESCE(SUM(words), 0) FROM dictation_events WHERE at >= ?",
+                    arguments: [startOfDay]) ?? 0
+                let typedWords = Int(Double(typedChars) / averageWordLength)
+                return DailyTotals(typedWords: typedWords, dictatedWords: dictatedWords)
+            }
+        } catch {
+            TLog.error(.stats, "failed to read today's totals", fields: ["error": String(describing: error)])
+            return DailyTotals(typedWords: 0, dictatedWords: 0)
+        }
+    }
+
+    /// F-SET-3: fetch the last N days of raw typing_runs rows for the
+    /// Rückspiel-Simulator to replay through TriggerEvaluator unchanged.
+    public func recentTypingRuns(days: Int = 7, now: Date = Date()) -> [TypingRun] {
+        let cutoff = now.addingTimeInterval(-Double(days) * 86400).timeIntervalSince1970
+        do {
+            return try dbQueue.read { db in
+                let rows = try Row.fetchAll(db, sql:
+                    "SELECT started_at, ended_at, bundle_id, chars, field_kind, after_paste FROM typing_runs WHERE started_at >= ? ORDER BY started_at ASC",
+                    arguments: [cutoff])
+                return rows.map { row in
+                    TypingRun(
+                        bundleID: row["bundle_id"],
+                        startedAt: Date(timeIntervalSince1970: row["started_at"]),
+                        lastCharAt: Date(timeIntervalSince1970: row["ended_at"]),
+                        charCount: row["chars"],
+                        fieldKind: FieldKind(rawValue: row["field_kind"]) ?? .unknown,
+                        state: .ended,
+                        isCorrectionAfterPaste: row["after_paste"]
+                    )
+                }
+            }
+        } catch {
+            TLog.error(.stats, "failed to read recent typing runs", fields: ["error": String(describing: error)])
+            return []
+        }
+    }
+}

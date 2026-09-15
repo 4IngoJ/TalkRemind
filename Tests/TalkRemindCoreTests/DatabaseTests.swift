@@ -1,0 +1,80 @@
+import XCTest
+@testable import TalkRemindCore
+
+final class DatabaseTests: XCTestCase {
+    func makeInMemoryDB() throws -> TalkRemindDatabase {
+        try TalkRemindDatabase(path: ":memory:")
+    }
+
+    func testRecordAndReadBackTypingRun() throws {
+        let db = try makeInMemoryDB()
+        let now = Date()
+        let run = TypingRun(bundleID: "com.example.App", startedAt: now.addingTimeInterval(-10), lastCharAt: now, charCount: 250)
+        db.recordTypingRun(run, nudged: true)
+
+        let recent = db.recentTypingRuns(days: 1, now: now)
+        XCTAssertEqual(recent.count, 1)
+        XCTAssertEqual(recent.first?.charCount, 250)
+        XCTAssertEqual(recent.first?.bundleID, "com.example.App")
+    }
+
+    func testRecentTypingRunsExcludesOldRows() throws {
+        let db = try makeInMemoryDB()
+        let now = Date()
+        let oldRun = TypingRun(bundleID: "com.example.App", startedAt: now.addingTimeInterval(-10 * 86400), lastCharAt: now.addingTimeInterval(-10 * 86400), charCount: 100)
+        let recentRun = TypingRun(bundleID: "com.example.App", startedAt: now.addingTimeInterval(-3600), lastCharAt: now, charCount: 200)
+        db.recordTypingRun(oldRun, nudged: false)
+        db.recordTypingRun(recentRun, nudged: false)
+
+        let recent = db.recentTypingRuns(days: 7, now: now)
+        XCTAssertEqual(recent.count, 1)
+        XCTAssertEqual(recent.first?.charCount, 200)
+    }
+
+    func testTodaysTotalsComputesShareFromTypedAndDictated() throws {
+        let db = try makeInMemoryDB()
+        let now = Date()
+        // 570 chars / 5.7 avg = 100 typed words
+        let run = TypingRun(bundleID: "com.example.App", startedAt: now, lastCharAt: now, charCount: 570)
+        db.recordTypingRun(run, nudged: false)
+        let event = DictationEvent(at: now, targetBundleID: "com.example.App", sourceApp: "com.example.Dictation", estimatedWords: 100, tier: .tier1CharCountJump, confidence: 0.9)
+        db.recordDictationEvent(event)
+
+        let totals = db.todaysTotals(now: now)
+        XCTAssertEqual(totals.typedWords, 100)
+        XCTAssertEqual(totals.dictatedWords, 100)
+        XCTAssertEqual(totals.dictationShare, 0.5)
+    }
+
+    func testTodaysTotalsExcludesCorrectionRunsFromTypedCount() throws {
+        let db = try makeInMemoryDB()
+        let now = Date()
+        var correctionRun = TypingRun(bundleID: "com.example.App", startedAt: now, lastCharAt: now, charCount: 570)
+        correctionRun.isCorrectionAfterPaste = true
+        db.recordTypingRun(correctionRun, nudged: false)
+
+        let totals = db.todaysTotals(now: now)
+        XCTAssertEqual(totals.typedWords, 0, "correction-after-paste runs shouldn't inflate the 'typed instead of dictated' count")
+    }
+
+    func testTodaysTotalsReturnsNilShareWithNoData() throws {
+        let db = try makeInMemoryDB()
+        let totals = db.todaysTotals(now: Date())
+        XCTAssertNil(totals.dictationShare)
+    }
+
+    func testRecordNudgeWithSuppressionReason() throws {
+        let db = try makeInMemoryDB()
+        let record = NudgeRecord(at: Date(), bundleID: "com.example.App", style: .notable)
+        db.recordNudge(record, suppressedBy: "exemptApp")
+        // No crash, no throw — this test mainly guards against a schema/SQL mismatch regression.
+    }
+
+    func testMigrationIsIdempotent() throws {
+        // Opening the same on-disk file twice must not fail (migrator re-runs safely).
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("talkremind-test-\(UUID().uuidString).sqlite")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        _ = try TalkRemindDatabase(path: tempURL.path)
+        _ = try TalkRemindDatabase(path: tempURL.path) // second open, same file
+    }
+}

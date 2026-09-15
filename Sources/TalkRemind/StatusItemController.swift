@@ -7,10 +7,12 @@ import AppKit
 final class StatusItemController {
     private let statusItem: NSStatusItem
     private let onShowDiagnostics: () -> Void
+    private let onShowStats: () -> Void
     private let onQuit: () -> Void
 
-    init(onShowDiagnostics: @escaping () -> Void, onQuit: @escaping () -> Void) {
+    init(onShowDiagnostics: @escaping () -> Void, onShowStats: @escaping () -> Void, onQuit: @escaping () -> Void) {
         self.onShowDiagnostics = onShowDiagnostics
+        self.onShowStats = onShowStats
         self.onQuit = onQuit
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
@@ -20,6 +22,9 @@ final class StatusItemController {
         }
 
         let menu = NSMenu()
+        let statsItem = NSMenuItem(title: "Statistik heute…", action: #selector(showStats), keyEquivalent: "")
+        statsItem.target = self
+        menu.addItem(statsItem)
         let diagnosticsItem = NSMenuItem(title: "Diagnose anzeigen…", action: #selector(showDiagnostics), keyEquivalent: "")
         diagnosticsItem.target = self
         menu.addItem(diagnosticsItem)
@@ -55,6 +60,9 @@ final class StatusItemController {
         }
     }
 
+    var button: NSStatusBarButton? { statusItem.button }
+
     @objc private func showDiagnostics() { onShowDiagnostics() }
+    @objc private func showStats() { onShowStats() }
     @objc private func quit() { onQuit() }
 }

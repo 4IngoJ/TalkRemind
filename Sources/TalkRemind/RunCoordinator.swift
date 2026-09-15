@@ -22,6 +22,7 @@ final class RunCoordinator {
     private var currentBundleID: String = "unknown"
     private var settings = Settings.default
     private var history = NudgeHistory()
+    private let database: TalkRemindDatabase?
 
     private var tickTimer: Timer?
     private var audioPollTimer: Timer?
@@ -29,8 +30,16 @@ final class RunCoordinator {
     private var lastKnownCharCount: [String: Int] = [:]
 
     var onNudge: ((String, NudgeStyle, String) -> Void)?
+    var db: TalkRemindDatabase? { database }
 
     init() {
+        do {
+            database = try TalkRemindDatabase.openDefault()
+        } catch {
+            TLog.error(.stats, "failed to open database — stats/simulator will be unavailable this session", fields: ["error": String(describing: error)])
+            database = nil
+        }
+
         if let url = Bundle.module.url(forResource: "dictation-apps", withExtension: "json") {
             catalog = DictationAppsCatalog.load(from: url)
         } else {
@@ -167,6 +176,7 @@ final class RunCoordinator {
             "targetBundleID": event.targetBundleID, "tier": String(event.tier.rawValue),
             "confidence": String(event.confidence), "estimatedWords": String(event.estimatedWords)
         ])
+        database?.recordDictationEvent(event)
 
         // If a nudge was recently shown in this app, this dictation likely
         // followed it — feeds the adaptive policy (F-ADP-4/F-ADP-1).
@@ -197,6 +207,13 @@ final class RunCoordinator {
         switch decision {
         case .silent(let reason):
             TLog.debug(.trigger, "no nudge", fields: ["bundleID": bundleID, "reason": reason.rawValue, "charCount": String(run.charCount)])
+            // F-BLK diagnostics: every suppression is logged with its reason
+            // (bauplan §3.5), but only worth a DB row when the run actually
+            // met the trigger threshold — otherwise every keystroke would
+            // write a "belowThreshold" row and the table would be useless.
+            if reason != .belowThreshold && reason != .notRecentEnough && reason != .alreadyNudgedInRun {
+                database?.recordNudge(NudgeRecord(at: Date(), bundleID: bundleID, style: settings.style), suppressedBy: reason.rawValue)
+            }
         case .nudge(let style, let forcedBySlowWriter):
             fireNudge(bundleID: bundleID, style: style, run: run, forcedBySlowWriter: forcedBySlowWriter)
         }
@@ -204,7 +221,9 @@ final class RunCoordinator {
 
     private func fireNudge(bundleID: String, style: NudgeStyle, run: TypingRun, forcedBySlowWriter: Bool) {
         runMachines[bundleID]?.markNudgeShown()
-        history.recentNudges.append(NudgeRecord(at: Date(), bundleID: bundleID, style: style))
+        let record = NudgeRecord(at: Date(), bundleID: bundleID, style: style)
+        history.recentNudges.append(record)
+        database?.recordNudge(record, fellBack: false)
 
         TLog.notice(.nudge, "NUDGE FIRED", fields: [
             "bundleID": bundleID, "style": style.rawValue, "charCount": String(run.charCount),
@@ -227,6 +246,9 @@ final class RunCoordinator {
             TLog.debug(.run, "run updated", fields: ["bundleID": bundleID, "charCount": String(run.charCount), "state": run.state.rawValue])
         case .ended(let run):
             TLog.debug(.run, "run ended", fields: ["bundleID": bundleID, "charCount": String(run.charCount), "durationSeconds": String(format: "%.1f", run.duration)])
+            // F-RUN-4: every completed run is persisted, nudged or not —
+            // this is what the Rückspiel-Simulator (F-SET-3) replays later.
+            database?.recordTypingRun(run, nudged: run.nudgeShownInThisRun)
         case .none:
             break
         }
