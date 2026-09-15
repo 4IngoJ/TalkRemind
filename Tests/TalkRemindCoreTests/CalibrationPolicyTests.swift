@@ -11,7 +11,9 @@ final class CalibrationPolicyTests: XCTestCase {
     }
 
     func testHeavyTyperGetsAStricterSuggestionThanLightTyper() {
-        let start = Date()
+        // Anchored to 1am so a 9.5h or 12h span from `start` never crosses
+        // midnight, regardless of what time of day the test runs.
+        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(3600)
         // Many well-separated 250-char runs across a single day — should
         // land "normal" or "vigilant" in the 5-8/day range.
         var heavyRuns: [TypingRun] = []
