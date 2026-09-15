@@ -4,6 +4,27 @@ Wird bei jedem nennenswerten Schritt aktualisiert. Neuester Eintrag oben.
 
 ---
 
+## 2026-09-15 (Fortsetzung) — Persistenz, Statistik-Popover, Einstellungsfenster mit Simulator
+
+Seit dem letzten Eintrag hinzugekommen:
+
+- **GRDB-Persistenz** (`TalkRemindCore/Database.swift`): Schema exakt nach Bauplan §4 (`typing_runs`, `nudges`, `dictation_events`, `speed_samples`, `minute_stats`). Jeder abgeschlossene Tipplauf, jede Auslöseentscheidung (auch unterdrückte, mit Grund) und jedes Diktat-Ereignis wird geschrieben. Live geprüft: Datei wird angelegt, Schema per `sqlite3`-CLI direkt kontrolliert und stimmt exakt.
+- **Statistik-Popover** (F-STAT-1, Minimalversion): heutige getippte/diktierte Wörter und Anteil, erreichbar über das Menüleisten-Menü.
+- **Rückspiel-Simulator** (`ReplaySimulator.swift`, F-SET-3): läuft `TriggerEvaluator` unverändert über gespeicherte `typing_runs` — bewusst keine zweite Logik, damit Vorhersage und Live-Verhalten nie auseinanderlaufen (Abnahmekriterium 8). 11 eigene Tests.
+- **Einstellungsfenster** (F-SET-1): Der Vier-Stufen-Regler (Entspannt/Normal/Wachsam/Streng) und die Stilauswahl aus der ursprünglichen Anfrage sind jetzt eine echte Oberfläche, live verbunden mit dem Simulator-Ergebnis ("Mit dieser Einstellung hättest du in den letzten 7 Tagen N Hinweise bekommen…").
+
+**Bei den eigenen Tests zwei Denkfehler gefunden und korrigiert** (nicht im Produktivcode, sondern in meinen Testerwartungen): Die Regel "höchstens 2 Hinweise pro App und Stunde" (F-BLK-7) hat in zwei Testfällen korrekt einen dritten Hinweis unterdrückt, den ich beim Schreiben des Tests nicht mitgerechnet hatte. Das ist ein gutes Zeichen für die Regel selbst — sie hat genau das getan, was sie soll, auch in einem Fall, den ich nicht vorbedacht hatte.
+
+Stand jetzt: **62 Tests, alle grün.** App startet weiterhin sauber, keine neuen Abstürze oder Fehler im Log beobachtet.
+
+### Was von hier aus als Nächstes ansteht (nicht mehr begonnen)
+
+- Onboarding (F-ONB) — insbesondere die Bestätigung einer "gewählten" Diktier-App, damit der Hinweistext einen echten Hotkey statt "deine Diktier-App" zeigt.
+- Stile Textfield und ScreenBlock als echte Implementierungen statt Rückfall auf Merklich.
+- Per-App-Ausnahmeliste als Oberfläche (aktuell nur der feste Standardsatz aus `Settings.defaultExemptBundleIDs`, keine UI zum Bearbeiten).
+- Konferenz-/Präsentationserkennung für F-BLK-5 (aktuell im `RunCoordinator` hart auf `false` gesetzt).
+- Eine echte Diktat-Probe mit FluidVoice, um Stufe 1/2 an einer tatsächlichen Diktier-App zu bestätigen — das kann nur der Nutzer auslösen.
+
 ## 2026-09-15 — Etappe 1 abgeschlossen, Etappe 2/3 begonnen
 
 ### Was steht
