@@ -1,4 +1,5 @@
 import AppKit
+import TalkRemindCore
 
 /// The menu bar presence. Etappe 1 keeps this deliberately minimal: an
 /// icon, a permission indicator, a link to the diagnostics window, and
@@ -9,12 +10,20 @@ final class StatusItemController {
     private let onShowDiagnostics: () -> Void
     private let onShowStats: () -> Void
     private let onShowSettings: () -> Void
+    private let onTestStyle: (NudgeStyle) -> Void
     private let onQuit: () -> Void
 
-    init(onShowDiagnostics: @escaping () -> Void, onShowStats: @escaping () -> Void, onShowSettings: @escaping () -> Void, onQuit: @escaping () -> Void) {
+    init(
+        onShowDiagnostics: @escaping () -> Void,
+        onShowStats: @escaping () -> Void,
+        onShowSettings: @escaping () -> Void,
+        onTestStyle: @escaping (NudgeStyle) -> Void,
+        onQuit: @escaping () -> Void
+    ) {
         self.onShowDiagnostics = onShowDiagnostics
         self.onShowStats = onShowStats
         self.onShowSettings = onShowSettings
+        self.onTestStyle = onTestStyle
         self.onQuit = onQuit
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
@@ -33,6 +42,17 @@ final class StatusItemController {
         let diagnosticsItem = NSMenuItem(title: "Diagnose anzeigen…", action: #selector(showDiagnostics), keyEquivalent: "")
         diagnosticsItem.target = self
         menu.addItem(diagnosticsItem)
+
+        let testMenu = NSMenu()
+        for style in NudgeStyle.allCases {
+            let item = NSMenuItem(title: styleDisplayName(style), action: #selector(testStyleSelected(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = style
+            testMenu.addItem(item)
+        }
+        let testItem = NSMenuItem(title: "Hinweisstil testen", action: nil, keyEquivalent: "")
+        testItem.submenu = testMenu
+        menu.addItem(testItem)
         menu.addItem(.separator())
         let permissionItem = NSMenuItem(title: "Bedienungshilfen: wird geprüft…", action: nil, keyEquivalent: "")
         permissionItem.tag = 100
@@ -66,6 +86,29 @@ final class StatusItemController {
     }
 
     var button: NSStatusBarButton? { statusItem.button }
+
+    /// F-SBK-5: visible confirmation that the emergency hotkey worked —
+    /// otherwise a panicked user has no feedback that the pause landed.
+    func showEmergencyPauseIndicator() {
+        statusItem.button?.image = NSImage(systemSymbolName: "pause.circle.fill", accessibilityDescription: "TalkRemind: pausiert")
+        if let menu = statusItem.menu, let item = menu.item(withTag: 100) {
+            item.title = "Pausiert (Notausgang) — 1 Stunde"
+        }
+    }
+
+    private func styleDisplayName(_ style: NudgeStyle) -> String {
+        switch style {
+        case .subtle: return "Dezent"
+        case .notable: return "Merklich"
+        case .textfield: return "Textfield"
+        case .screenBlock: return "ScreenBlock"
+        }
+    }
+
+    @objc private func testStyleSelected(_ sender: NSMenuItem) {
+        guard let style = sender.representedObject as? NudgeStyle else { return }
+        onTestStyle(style)
+    }
 
     @objc private func showDiagnostics() { onShowDiagnostics() }
     @objc private func showStats() { onShowStats() }

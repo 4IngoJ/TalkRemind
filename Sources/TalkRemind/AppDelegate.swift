@@ -11,6 +11,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statsPopoverController: StatsPopoverController?
     private var settingsWindowController: SettingsWindowController?
     private var onboardingWindowController: OnboardingWindowController?
+    private var emergencyHotkeyMonitor: Any?
+    private var emergencyPauseTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         TLog.info(.app, "TalkRemind launching", fields: ["logFile": TLog.logFileURL.path])
@@ -22,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onShowDiagnostics: { [weak diagnostics] in diagnostics?.show() },
             onShowStats: { [weak self] in self?.showStats() },
             onShowSettings: { [weak self] in self?.showSettings() },
+            onTestStyle: { [weak self] style in self?.testNudgeStyle(style) },
             onQuit: { NSApp.terminate(nil) }
         )
         statusItemController = status
@@ -64,9 +67,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func startSensing() {
         let coordinator = RunCoordinator()
-        coordinator.onNudge = { [weak self] bundleID, style, hotkeyHint in
+        coordinator.onNudge = { [weak self] bundleID, style, hotkeyHint, caretBounds in
             self?.statusItemController?.flashNudgeIndicator()
-            self?.nudgePresenter.present(style: style, bundleID: bundleID, hotkeyHint: hotkeyHint)
+            self?.nudgePresenter.present(style: style, bundleID: bundleID, hotkeyHint: hotkeyHint, caretBounds: caretBounds)
         }
         coordinator.onCalibrationSuggestion = { [weak self] suggestion in
             self?.presentCalibrationSuggestion(suggestion)
@@ -74,7 +77,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.start()
         runCoordinator = coordinator
         statsPopoverController = StatsPopoverController(database: coordinator.db)
+        installEmergencyHotkey()
         TLog.notice(.app, "sensing pipeline started")
+    }
+
+    /// F-SBK-5: a global emergency hotkey that immediately stills
+    /// TalkRemind for one hour and dismisses anything currently on screen
+    /// (a ScreenBlock, most importantly). Cmd+Shift+Option+P — chosen to
+    /// avoid colliding with the system Force Quit shortcut (Cmd+Option+Esc)
+    /// or other common combos. Shown in onboarding (F-ONB-5) and repeated
+    /// in Settings.
+    private func installEmergencyHotkey() {
+        emergencyHotkeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let required: NSEvent.ModifierFlags = [.command, .shift, .option]
+            guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == required, event.keyCode == 35 else { return } // 35 = 'P'
+            self?.triggerEmergencyPause()
+        }
+    }
+
+    private func triggerEmergencyPause() {
+        guard let coordinator = runCoordinator else { return }
+        TLog.notice(.app, "emergency hotkey triggered — pausing for 1 hour and dismissing any active overlay")
+        nudgePresenter.dismissScreenBlock()
+        var updated = coordinator.currentSettings
+        updated.globallyPaused = true
+        coordinator.currentSettings = updated
+        statusItemController?.showEmergencyPauseIndicator()
+
+        emergencyPauseTimer?.invalidate()
+        emergencyPauseTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: false) { [weak self] _ in
+            guard let self, let coordinator = self.runCoordinator else { return }
+            var restored = coordinator.currentSettings
+            restored.globallyPaused = false
+            coordinator.currentSettings = restored
+            self.statusItemController?.updatePermissionState(trusted: Permissions.isAccessibilityTrusted())
+            TLog.notice(.app, "emergency pause expired after 1 hour, resuming")
+        }
+    }
+
+    /// Lets a user (or, right now, verification during development) preview
+    /// any style on demand rather than waiting for a real typing run to
+    /// cross the threshold. Uses the mouse's current position as a stand-in
+    /// caret position for the .textfield preview.
+    private func testNudgeStyle(_ style: NudgeStyle) {
+        let mouseLocation = NSEvent.mouseLocation
+        // NSEvent.mouseLocation is already in AppKit (bottom-left-origin)
+        // screen coordinates; convert to the top-left-origin space
+        // presentTextfield expects, mirroring what real AX bounds would be.
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let fakeCaretBounds = CGRect(x: mouseLocation.x, y: primaryHeight - mouseLocation.y, width: 2, height: 16)
+        TLog.notice(.nudge, "manual style test triggered", fields: ["style": style.rawValue])
+        nudgePresenter.present(style: style, bundleID: "test", hotkeyHint: "Fn Fn (Testwert)", caretBounds: fakeCaretBounds)
     }
 
     private func showStats() {

@@ -30,7 +30,7 @@ final class RunCoordinator {
     private var charCountPollTimer: Timer?
     private var lastKnownCharCount: [String: Int] = [:]
 
-    var onNudge: ((String, NudgeStyle, String) -> Void)?
+    var onNudge: ((String, NudgeStyle, String, CGRect?) -> Void)?
     var onCalibrationSuggestion: ((CalibrationPolicy.Suggestion) -> Void)?
     var db: TalkRemindDatabase? { database }
     var currentSettings: Settings {
@@ -255,11 +255,11 @@ final class RunCoordinator {
                 database?.recordNudge(NudgeRecord(at: Date(), bundleID: bundleID, style: settings.style), suppressedBy: reason.rawValue)
             }
         case .nudge(let style, let forcedBySlowWriter):
-            fireNudge(bundleID: bundleID, style: style, run: run, forcedBySlowWriter: forcedBySlowWriter)
+            fireNudge(bundleID: bundleID, style: style, run: run, forcedBySlowWriter: forcedBySlowWriter, caretBounds: snapshot.insertionPointBounds)
         }
     }
 
-    private func fireNudge(bundleID: String, style: NudgeStyle, run: TypingRun, forcedBySlowWriter: Bool) {
+    private func fireNudge(bundleID: String, style: NudgeStyle, run: TypingRun, forcedBySlowWriter: Bool, caretBounds: CGRect?) {
         runMachines[bundleID]?.markNudgeShown()
         let record = NudgeRecord(at: Date(), bundleID: bundleID, style: style)
         history.recentNudges.append(record)
@@ -271,7 +271,7 @@ final class RunCoordinator {
         ])
 
         let hotkeyHint = Preferences.chosenDictationAppHotkeyHint
-        onNudge?(bundleID, style, hotkeyHint)
+        onNudge?(bundleID, style, hotkeyHint, caretBounds)
     }
 
     private func logRunOutput(_ output: RunOutput, bundleID: String) {
