@@ -1,16 +1,27 @@
 import AppKit
 import TalkRemindCore
 
-/// A live tail of the JSONL log file (F-STAT-6). This exists for exactly
-/// the reason PROGRESS.md explains: so both the person running the app and
-/// an agent iterating on it can see, in plain language, what the sensing
-/// pipeline observed and decided — without opening Console.app or
-/// attaching a debugger.
+/// Two-pane diagnostics per docs/design-brief.md §3.6: a readable table of
+/// the last 50 trigger checks on top, the existing raw JSONL log tail
+/// unchanged below (F-STAT-6) — "man kann nachsehen, was sie tut" as a
+/// trust instrument, not just a support tool.
 final class DiagnosticsWindowController: NSWindowController {
     private let textView = NSTextView()
+    private let tableView = NSTableView()
     private var fileMonitorSource: DispatchSourceFileSystemObject?
     private var fileHandle: FileHandle?
     private var readOffset: UInt64 = 0
+
+    /// Set once the sensing pipeline exists — `DiagnosticsWindowController`
+    /// is constructed before `RunCoordinator` in `AppDelegate`, same as
+    /// `StatusItemController.setDatabase`.
+    var recentChecksProvider: (() -> [TriggerCheckRecord])?
+    private var rows: [TriggerCheckRecord] = []
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
 
     convenience init() {
         let window = NSWindow(
@@ -23,9 +34,42 @@ final class DiagnosticsWindowController: NSWindowController {
         window.center()
         self.init(window: window)
 
-        let scrollView = NSScrollView(frame: window.contentView!.bounds)
-        scrollView.autoresizingMask = [.width, .height]
-        scrollView.hasVerticalScroller = true
+        guard let content = window.contentView else { return }
+
+        let tableHeight: CGFloat = 200
+        let tableScroll = NSScrollView(frame: NSRect(x: 0, y: 480 - tableHeight, width: 720, height: tableHeight))
+        tableScroll.autoresizingMask = [.width, .minYMargin]
+        tableScroll.hasVerticalScroller = true
+        tableScroll.borderType = .bezelBorder
+
+        let timeColumn = NSTableColumn(identifier: .init("time"))
+        timeColumn.title = "Zeit"
+        timeColumn.width = 80
+        let appColumn = NSTableColumn(identifier: .init("app"))
+        appColumn.title = "App"
+        appColumn.width = 160
+        let charsColumn = NSTableColumn(identifier: .init("chars"))
+        charsColumn.title = "Zeichen"
+        charsColumn.width = 70
+        let resultColumn = NSTableColumn(identifier: .init("result"))
+        resultColumn.title = "Ergebnis"
+        resultColumn.width = 380
+
+        [timeColumn, appColumn, charsColumn, resultColumn].forEach { tableView.addTableColumn($0) }
+        tableView.usesAlternatingRowBackgroundColors = true
+        tableView.delegate = self
+        tableView.dataSource = self
+        tableScroll.documentView = tableView
+        content.addSubview(tableScroll)
+
+        let divider = NSBox(frame: NSRect(x: 0, y: 480 - tableHeight - 1, width: 720, height: 1))
+        divider.boxType = .separator
+        divider.autoresizingMask = [.width, .minYMargin]
+        content.addSubview(divider)
+
+        let logScroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 720, height: 480 - tableHeight - 1))
+        logScroll.autoresizingMask = [.width, .height]
+        logScroll.hasVerticalScroller = true
 
         textView.isEditable = false
         textView.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
@@ -33,15 +77,21 @@ final class DiagnosticsWindowController: NSWindowController {
         textView.textColor = .labelColor
         textView.backgroundColor = .textBackgroundColor
 
-        scrollView.documentView = textView
-        window.contentView?.addSubview(scrollView)
+        logScroll.documentView = textView
+        content.addSubview(logScroll)
 
         startTailing()
     }
 
     func show() {
+        refreshTable()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func refreshTable() {
+        rows = (recentChecksProvider?() ?? []).reversed() // most recent first
+        tableView.reloadData()
     }
 
     private func startTailing() {
@@ -59,6 +109,7 @@ final class DiagnosticsWindowController: NSWindowController {
         )
         source.setEventHandler { [weak self] in
             self?.appendNewData()
+            self?.refreshTable() // the trigger table changes at the same cadence as the log
         }
         source.resume()
         fileMonitorSource = source
@@ -85,5 +136,32 @@ final class DiagnosticsWindowController: NSWindowController {
             self.textView.textStorage?.append(NSAttributedString(string: text))
             self.textView.scrollToEndOfDocument(nil)
         }
+    }
+}
+
+extension DiagnosticsWindowController: NSTableViewDataSource, NSTableViewDelegate {
+    func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let identifier = tableColumn?.identifier else { return nil }
+        let record = rows[row]
+        let text: String
+        switch identifier.rawValue {
+        case "time": text = Self.timeFormatter.string(from: record.time)
+        case "app": text = record.bundleID
+        case "chars": text = String(record.charCount)
+        default: text = record.result
+        }
+
+        let cellID = NSUserInterfaceItemIdentifier("cell-\(identifier.rawValue)")
+        let cell = tableView.makeView(withIdentifier: cellID, owner: self) as? NSTextField ?? {
+            let field = NSTextField(labelWithString: "")
+            field.identifier = cellID
+            field.font = .systemFont(ofSize: 11)
+            field.lineBreakMode = .byTruncatingTail
+            return field
+        }()
+        cell.stringValue = text
+        return cell
     }
 }

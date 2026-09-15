@@ -11,6 +11,17 @@ import TalkRemindSensing
 /// Everything this class does gets logged, per the user's ask: this is the
 /// mechanism that lets functioning and failure be recognized from the log
 /// file alone, without attaching a debugger or watching the screen.
+/// F-STAT-6 diagnostics table (docs/design-brief.md §3.6): one entry per
+/// trigger decision worth showing a person, oldest first. Deliberately
+/// in-memory and capped rather than parsed back out of the JSONL log —
+/// exact and decoupled from log-line formatting.
+struct TriggerCheckRecord {
+    let time: Date
+    let bundleID: String
+    let charCount: Int
+    let result: String
+}
+
 final class RunCoordinator {
     private var keystrokeTap: KeystrokeTap!
     private let focusProbe = FocusProbe()
@@ -46,6 +57,10 @@ final class RunCoordinator {
     private var slowWriterAccumulators: [String: SlowWriterAccumulator] = [:]
     private var lastSlowWriterNudgeAt: [String: Date] = [:]
     private static let slowWriterWindow: TimeInterval = 300
+
+    private var triggerLog: [TriggerCheckRecord] = []
+    private static let triggerLogCap = 50
+    var recentTriggerChecks: [TriggerCheckRecord] { triggerLog }
 
     var onNudge: ((String, NudgeStyle, String, CGRect?) -> Void)?
     var onCalibrationSuggestion: ((CalibrationPolicy.Suggestion) -> Void)?
@@ -229,6 +244,7 @@ final class RunCoordinator {
         let record = NudgeRecord(at: ks.at, bundleID: ks.bundleID, style: style)
         history.recentNudges.append(record)
         database?.recordNudge(record, fellBack: false)
+        recordTriggerCheck(bundleID: ks.bundleID, charCount: acc.chars, result: "Hinweis gezeigt (Slow-Writer): \(style.rawValue)")
         TLog.notice(.nudge, "NUDGE FIRED (slow writer)", fields: [
             "bundleID": ks.bundleID, "style": style.rawValue, "accumulatedChars": String(acc.chars),
             "accumulatedActiveSeconds": String(format: "%.1f", acc.activeSeconds)
@@ -375,14 +391,24 @@ final class RunCoordinator {
         case .silent(let reason):
             TLog.debug(.trigger, "no nudge", fields: ["bundleID": bundleID, "reason": reason.rawValue, "charCount": String(run.charCount)])
             // F-BLK diagnostics: every suppression is logged with its reason
-            // (bauplan §3.5), but only worth a DB row when the run actually
-            // met the trigger threshold — otherwise every keystroke would
-            // write a "belowThreshold" row and the table would be useless.
+            // (bauplan §3.5), but only worth a DB row (or a diagnostics
+            // table row) when the run actually met the trigger threshold —
+            // otherwise every keystroke would write a "belowThreshold" row
+            // and both the DB table and the on-screen table would be useless.
             if reason != .belowThreshold && reason != .notRecentEnough && reason != .alreadyNudgedInRun {
                 database?.recordNudge(NudgeRecord(at: Date(), bundleID: bundleID, style: settings.style), suppressedBy: reason.rawValue)
+                recordTriggerCheck(bundleID: bundleID, charCount: run.charCount, result: "kein Hinweis: \(reason.rawValue)")
             }
         case .nudge(let style, let forcedBySlowWriter):
+            recordTriggerCheck(bundleID: bundleID, charCount: run.charCount, result: "Hinweis gezeigt: \(style.rawValue)")
             fireNudge(bundleID: bundleID, style: style, run: run, forcedBySlowWriter: forcedBySlowWriter, caretBounds: snapshot.insertionPointBounds)
+        }
+    }
+
+    private func recordTriggerCheck(bundleID: String, charCount: Int, result: String) {
+        triggerLog.append(TriggerCheckRecord(time: Date(), bundleID: bundleID, charCount: charCount, result: result))
+        if triggerLog.count > Self.triggerLogCap {
+            triggerLog.removeFirst(triggerLog.count - Self.triggerLogCap)
         }
     }
 

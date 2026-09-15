@@ -91,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.start()
         runCoordinator = coordinator
         statusItemController?.setDatabase(coordinator.db)
+        diagnosticsWindowController?.recentChecksProvider = { [weak coordinator] in coordinator?.recentTriggerChecks ?? [] }
         statsPopoverController = StatsPopoverController(
             database: coordinator.db,
             onShowSettings: { [weak self] in self?.showSettings() },
