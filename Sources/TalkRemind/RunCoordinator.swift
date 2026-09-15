@@ -31,6 +31,13 @@ final class RunCoordinator {
 
     var onNudge: ((String, NudgeStyle, String) -> Void)?
     var db: TalkRemindDatabase? { database }
+    var currentSettings: Settings {
+        get { settings }
+        set {
+            settings = newValue
+            TLog.info(.settings, "settings updated", fields: ["preset": settings.preset.rawValue, "style": settings.style.rawValue])
+        }
+    }
 
     init() {
         do {

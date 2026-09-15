@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionCheckTimer: Timer?
     private let nudgePresenter = NudgePresenter()
     private var statsPopoverController: StatsPopoverController?
+    private var settingsWindowController: SettingsWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         TLog.info(.app, "TalkRemind launching", fields: ["logFile": TLog.logFileURL.path])
@@ -19,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let status = StatusItemController(
             onShowDiagnostics: { [weak diagnostics] in diagnostics?.show() },
             onShowStats: { [weak self] in self?.showStats() },
+            onShowSettings: { [weak self] in self?.showSettings() },
             onQuit: { NSApp.terminate(nil) }
         )
         statusItemController = status
@@ -63,6 +65,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showStats() {
         guard let button = statusItemController?.button else { return }
         statsPopoverController?.show(relativeTo: button.bounds, of: button)
+    }
+
+    private func showSettings() {
+        guard let coordinator = runCoordinator else { return }
+        if settingsWindowController == nil {
+            settingsWindowController = SettingsWindowController(
+                database: coordinator.db,
+                initialSettings: coordinator.currentSettings,
+                onSettingsChanged: { [weak coordinator] newSettings in
+                    coordinator?.currentSettings = newSettings
+                }
+            )
+        }
+        settingsWindowController?.show()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

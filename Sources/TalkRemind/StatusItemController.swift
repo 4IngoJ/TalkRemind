@@ -8,11 +8,13 @@ final class StatusItemController {
     private let statusItem: NSStatusItem
     private let onShowDiagnostics: () -> Void
     private let onShowStats: () -> Void
+    private let onShowSettings: () -> Void
     private let onQuit: () -> Void
 
-    init(onShowDiagnostics: @escaping () -> Void, onShowStats: @escaping () -> Void, onQuit: @escaping () -> Void) {
+    init(onShowDiagnostics: @escaping () -> Void, onShowStats: @escaping () -> Void, onShowSettings: @escaping () -> Void, onQuit: @escaping () -> Void) {
         self.onShowDiagnostics = onShowDiagnostics
         self.onShowStats = onShowStats
+        self.onShowSettings = onShowSettings
         self.onQuit = onQuit
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
 
@@ -25,6 +27,9 @@ final class StatusItemController {
         let statsItem = NSMenuItem(title: "Statistik heute…", action: #selector(showStats), keyEquivalent: "")
         statsItem.target = self
         menu.addItem(statsItem)
+        let settingsItem = NSMenuItem(title: "Einstellungen…", action: #selector(showSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
         let diagnosticsItem = NSMenuItem(title: "Diagnose anzeigen…", action: #selector(showDiagnostics), keyEquivalent: "")
         diagnosticsItem.target = self
         menu.addItem(diagnosticsItem)
@@ -64,5 +69,6 @@ final class StatusItemController {
 
     @objc private func showDiagnostics() { onShowDiagnostics() }
     @objc private func showStats() { onShowStats() }
+    @objc private func showSettings() { onShowSettings() }
     @objc private func quit() { onQuit() }
 }
