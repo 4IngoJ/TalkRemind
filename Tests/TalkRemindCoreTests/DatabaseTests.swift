@@ -70,6 +70,48 @@ final class DatabaseTests: XCTestCase {
         // No crash, no throw — this test mainly guards against a schema/SQL mismatch regression.
     }
 
+    func testExportJSONContainsRecordedRun() throws {
+        let db = try makeInMemoryDB()
+        let run = TypingRun(bundleID: "com.example.App", startedAt: Date(), lastCharAt: Date(), charCount: 321)
+        db.recordTypingRun(run, nudged: false)
+
+        let data = db.exportJSON()
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let typingRuns = try XCTUnwrap(json["typing_runs"] as? [[String: Any]])
+        XCTAssertEqual(typingRuns.count, 1)
+        XCTAssertEqual(typingRuns.first?["bundle_id"] as? String, "com.example.App")
+        XCTAssertEqual(typingRuns.first?["chars"] as? String, "321")
+    }
+
+    func testExportCSVContainsHeaderAndRow() throws {
+        let db = try makeInMemoryDB()
+        let run = TypingRun(bundleID: "com.example.App", startedAt: Date(), lastCharAt: Date(), charCount: 321)
+        db.recordTypingRun(run, nudged: false)
+
+        let csv = db.exportCSV()
+        XCTAssertTrue(csv.contains("# typing_runs"))
+        XCTAssertTrue(csv.contains("bundle_id"))
+        XCTAssertTrue(csv.contains("com.example.App"))
+        XCTAssertTrue(csv.contains("321"))
+    }
+
+    func testEraseAllDataRemovesEverything() throws {
+        let db = try makeInMemoryDB()
+        let run = TypingRun(bundleID: "com.example.App", startedAt: Date(), lastCharAt: Date(), charCount: 100)
+        db.recordTypingRun(run, nudged: false)
+        db.recordDictationEvent(DictationEvent(at: Date(), targetBundleID: "com.example.App", sourceApp: "com.example.Dict", estimatedWords: 10, tier: .tier1CharCountJump, confidence: 0.9))
+        db.recordNudge(NudgeRecord(at: Date(), bundleID: "com.example.App", style: .notable))
+
+        XCTAssertFalse(db.recentTypingRuns(days: 1).isEmpty)
+
+        db.eraseAllData()
+
+        XCTAssertTrue(db.recentTypingRuns(days: 1).isEmpty)
+        let totals = db.todaysTotals()
+        XCTAssertEqual(totals.typedWords, 0)
+        XCTAssertEqual(totals.dictatedWords, 0)
+    }
+
     func testMigrationIsIdempotent() throws {
         // Opening the same on-disk file twice must not fail (migrator re-runs safely).
         let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("talkremind-test-\(UUID().uuidString).sqlite")

@@ -186,6 +186,96 @@ public final class TalkRemindDatabase {
         }
     }
 
+    // MARK: - Export & erase (F-STAT-5)
+
+    /// Exports every table as JSON, one array per table, under a single
+    /// top-level object. Chosen over a multi-file CSV bundle for
+    /// simplicity — F-STAT-5 asks for "CSV und JSON", so `exportCSV()`
+    /// below covers the tabular case for spreadsheet use.
+    public func exportJSON() -> Data {
+        do {
+            return try dbQueue.read { db in
+                var root: [String: [[String: String]]] = [:]
+                for table in ["typing_runs", "nudges", "dictation_events", "speed_samples", "minute_stats"] {
+                    let rows = try Row.fetchAll(db, sql: "SELECT * FROM \(table)")
+                    root[table] = rows.map(Self.rowAsStringDictionary)
+                }
+                return (try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+            }
+        } catch {
+            TLog.error(.stats, "export (JSON) failed", fields: ["error": String(describing: error)])
+            return Data()
+        }
+    }
+
+    /// Every column rendered as its string form — numbers included. Loses
+    /// nothing meaningful for an export whose fields are already just
+    /// counts, timestamps and enum-case strings (no free text ever lives
+    /// in this schema), and sidesteps juggling GRDB's internal storage
+    /// representation for a one-off export feature.
+    private static func rowAsStringDictionary(_ row: Row) -> [String: String] {
+        var dict: [String: String] = [:]
+        for column in row.columnNames {
+            let value: DatabaseValueConvertible? = row[column]
+            dict[column] = value.map { "\($0)" } ?? ""
+        }
+        return dict
+    }
+
+    /// One CSV per table, concatenated with a header line naming each
+    /// section — simplest format that still opens cleanly in a
+    /// spreadsheet app section by section.
+    public func exportCSV() -> String {
+        do {
+            return try dbQueue.read { db in
+                var output = ""
+                for table in ["typing_runs", "nudges", "dictation_events", "speed_samples", "minute_stats"] {
+                    output += "# \(table)\n"
+                    let rows = try Row.fetchAll(db, sql: "SELECT * FROM \(table)")
+                    guard let first = rows.first else {
+                        output += "\n"
+                        continue
+                    }
+                    let columns = first.columnNames
+                    output += columns.joined(separator: ",") + "\n"
+                    for row in rows {
+                        let dict = Self.rowAsStringDictionary(row)
+                        let values = columns.map { column -> String in
+                            let stringValue = dict[column] ?? ""
+                            if stringValue.contains(",") || stringValue.contains("\"") {
+                                return "\"\(stringValue.replacingOccurrences(of: "\"", with: "\"\""))\""
+                            }
+                            return stringValue
+                        }
+                        output += values.joined(separator: ",") + "\n"
+                    }
+                    output += "\n"
+                }
+                return output
+            }
+        } catch {
+            TLog.error(.stats, "export (CSV) failed", fields: ["error": String(describing: error)])
+            return ""
+        }
+    }
+
+    /// F-STAT-5: full, irreversible erase of every stored table. Does not
+    /// touch the log file (that's TLog's own retention) or Preferences
+    /// (onboarding choice, chosen app) — this is specifically "my typing
+    /// and nudge history," not "reset the app."
+    public func eraseAllData() {
+        do {
+            try dbQueue.write { db in
+                for table in ["typing_runs", "nudges", "dictation_events", "speed_samples", "minute_stats"] {
+                    try db.execute(sql: "DELETE FROM \(table)")
+                }
+            }
+            TLog.notice(.stats, "all stored data erased on user request")
+        } catch {
+            TLog.error(.stats, "erase failed", fields: ["error": String(describing: error)])
+        }
+    }
+
     /// F-SET-3: fetch the last N days of raw typing_runs rows for the
     /// Rückspiel-Simulator to replay through TriggerEvaluator unchanged.
     public func recentTypingRuns(days: Int = 7, now: Date = Date()) -> [TypingRun] {

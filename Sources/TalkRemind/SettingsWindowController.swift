@@ -1,15 +1,11 @@
 import AppKit
 import TalkRemindCore
 
-/// F-SET-1/F-SET-3: the four-step sensitivity slider plus the live replay
-/// simulator ("mit dieser Einstellung hättest du in den letzten 7 Tagen
-/// N Hinweise bekommen"). This is the piece the user originally asked for
-/// explicitly — sliders for style and sensitivity — so it gets a real
-/// window rather than being folded into the stats popover.
-///
-/// Scope for this etappe: the sensitivity slider and style picker are
-/// live and persist to `settings`; the per-app override table and the
-/// full custom-value disclosure (F-SET-2) are deferred — see PROGRESS.md.
+/// F-SET-1/F-SET-3/F-SET-4 (partial)/F-STAT-5: sensitivity slider, style
+/// picker, the live replay simulator, a per-app exemption list, and data
+/// export/erase. The full custom-value disclosure (individual char
+/// threshold/duration/etc. sliders from F-SET-2) is deferred — see
+/// PROGRESS.md; the four presets cover the common cases already.
 final class SettingsWindowController: NSWindowController {
     private let database: TalkRemindDatabase?
     private var onSettingsChanged: (Settings) -> Void
@@ -19,8 +15,11 @@ final class SettingsWindowController: NSWindowController {
     private let sensitivityLabel = NSTextField(labelWithString: "")
     private let stylePopup = NSPopUpButton()
     private let simulatorResultLabel = NSTextField(wrappingLabelWithString: "")
+    private let exemptTableView = NSTableView()
+    private let addExemptField = NSTextField()
 
     private let presetOrder: [SensitivityPreset] = [.relaxed, .normal, .vigilant, .strict]
+    private var exemptListSorted: [String] { settings.exemptBundleIDs.sorted() }
 
     init(database: TalkRemindDatabase?, initialSettings: Settings, onSettingsChanged: @escaping (Settings) -> Void) {
         self.database = database
@@ -28,7 +27,7 @@ final class SettingsWindowController: NSWindowController {
         self.onSettingsChanged = onSettingsChanged
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 380, height: 260),
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 620),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -50,13 +49,18 @@ final class SettingsWindowController: NSWindowController {
 
     private func buildUI() {
         guard let content = window?.contentView else { return }
+        var y = 580
 
-        let sensitivityTitle = NSTextField(labelWithString: "Empfindlichkeit")
-        sensitivityTitle.font = .boldSystemFont(ofSize: 13)
-        sensitivityTitle.frame = NSRect(x: 20, y: 220, width: 340, height: 20)
-        content.addSubview(sensitivityTitle)
+        func addSectionTitle(_ text: String) {
+            let label = NSTextField(labelWithString: text)
+            label.font = .boldSystemFont(ofSize: 13)
+            label.frame = NSRect(x: 20, y: y, width: 360, height: 20)
+            content.addSubview(label)
+            y -= 26
+        }
 
-        sensitivitySlider.frame = NSRect(x: 20, y: 195, width: 340, height: 20)
+        addSectionTitle("Empfindlichkeit")
+        sensitivitySlider.frame = NSRect(x: 20, y: y, width: 360, height: 20)
         sensitivitySlider.minValue = 0
         sensitivitySlider.maxValue = 3
         sensitivitySlider.numberOfTickMarks = 4
@@ -65,35 +69,78 @@ final class SettingsWindowController: NSWindowController {
         sensitivitySlider.action = #selector(sensitivityChanged)
         sensitivitySlider.doubleValue = Double(presetOrder.firstIndex(of: settings.preset) ?? 1)
         content.addSubview(sensitivitySlider)
+        y -= 26
 
-        sensitivityLabel.frame = NSRect(x: 20, y: 170, width: 340, height: 20)
+        sensitivityLabel.frame = NSRect(x: 20, y: y, width: 360, height: 20)
         sensitivityLabel.font = .systemFont(ofSize: 11)
         sensitivityLabel.textColor = .secondaryLabelColor
         content.addSubview(sensitivityLabel)
         updateSensitivityLabel()
+        y -= 36
 
-        let styleTitle = NSTextField(labelWithString: "Hinweisstil")
-        styleTitle.font = .boldSystemFont(ofSize: 13)
-        styleTitle.frame = NSRect(x: 20, y: 140, width: 340, height: 20)
-        content.addSubview(styleTitle)
-
-        stylePopup.frame = NSRect(x: 20, y: 112, width: 200, height: 24)
-        stylePopup.addItems(withTitles: ["Dezent", "Merklich", "Textfield (fällt zurück)", "ScreenBlock (fällt zurück)"])
+        addSectionTitle("Hinweisstil")
+        stylePopup.frame = NSRect(x: 20, y: y, width: 220, height: 24)
+        stylePopup.addItems(withTitles: ["Dezent", "Merklich", "Textfield (fällt zurück auf Merklich)", "ScreenBlock"])
         stylePopup.selectItem(at: NudgeStyle.allCases.firstIndex(of: settings.style) ?? 1)
         stylePopup.target = self
         stylePopup.action = #selector(styleChanged)
         content.addSubview(stylePopup)
+        y -= 40
 
-        let simulatorTitle = NSTextField(labelWithString: "Rückspiel-Simulator (letzte 7 Tage)")
-        simulatorTitle.font = .boldSystemFont(ofSize: 13)
-        simulatorTitle.frame = NSRect(x: 20, y: 78, width: 340, height: 20)
-        content.addSubview(simulatorTitle)
-
-        simulatorResultLabel.frame = NSRect(x: 20, y: 10, width: 340, height: 64)
+        addSectionTitle("Rückspiel-Simulator (letzte 7 Tage)")
+        simulatorResultLabel.frame = NSRect(x: 20, y: y - 50, width: 360, height: 66)
         simulatorResultLabel.font = .systemFont(ofSize: 12)
         simulatorResultLabel.maximumNumberOfLines = 4
         content.addSubview(simulatorResultLabel)
+        y -= 90
+
+        // F-SET-4 / F-BLK-3: per-app exemption list.
+        addSectionTitle("Ausgenommene Apps (nie Hinweise)")
+
+        let scrollView = NSScrollView(frame: NSRect(x: 20, y: y - 110, width: 280, height: 110))
+        scrollView.hasVerticalScroller = true
+        scrollView.borderType = .bezelBorder
+        exemptTableView.headerView = nil
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("bundleID"))
+        column.width = 260
+        exemptTableView.addTableColumn(column)
+        exemptTableView.delegate = self
+        exemptTableView.dataSource = self
+        scrollView.documentView = exemptTableView
+        content.addSubview(scrollView)
+
+        let removeButton = NSButton(title: "Entfernen", target: self, action: #selector(removeSelectedExemption))
+        removeButton.frame = NSRect(x: 305, y: y - 40, width: 75, height: 24)
+        content.addSubview(removeButton)
+        y -= 120
+
+        addExemptField.frame = NSRect(x: 20, y: y, width: 280, height: 24)
+        addExemptField.placeholderString = "com.example.AppBundleID"
+        content.addSubview(addExemptField)
+
+        let addButton = NSButton(title: "Hinzufügen", target: self, action: #selector(addExemption))
+        addButton.frame = NSRect(x: 305, y: y, width: 75, height: 24)
+        content.addSubview(addButton)
+        y -= 44
+
+        // F-STAT-5: export & erase.
+        addSectionTitle("Daten")
+        let exportJSONButton = NSButton(title: "Als JSON exportieren…", target: self, action: #selector(exportJSON))
+        exportJSONButton.frame = NSRect(x: 20, y: y, width: 180, height: 24)
+        content.addSubview(exportJSONButton)
+
+        let exportCSVButton = NSButton(title: "Als CSV exportieren…", target: self, action: #selector(exportCSV))
+        exportCSVButton.frame = NSRect(x: 205, y: y, width: 175, height: 24)
+        content.addSubview(exportCSVButton)
+        y -= 34
+
+        let eraseButton = NSButton(title: "Alle Daten löschen…", target: self, action: #selector(eraseAllData))
+        eraseButton.frame = NSRect(x: 20, y: y, width: 180, height: 24)
+        eraseButton.contentTintColor = .systemRed
+        content.addSubview(eraseButton)
     }
+
+    // MARK: - Sensitivity / style
 
     @objc private func sensitivityChanged() {
         let index = Int(sensitivitySlider.doubleValue.rounded())
@@ -142,5 +189,99 @@ final class SettingsWindowController: NSWindowController {
             text += "\nDavon: \(top)"
         }
         simulatorResultLabel.stringValue = text
+    }
+
+    // MARK: - Exemption list (F-SET-4 / F-BLK-3)
+
+    @objc private func addExemption() {
+        let bundleID = addExemptField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !bundleID.isEmpty else { return }
+        settings.exemptBundleIDs.insert(bundleID)
+        addExemptField.stringValue = ""
+        exemptTableView.reloadData()
+        refreshSimulatorResult()
+        onSettingsChanged(settings)
+        TLog.notice(.settings, "exemption added", fields: ["bundleID": bundleID])
+    }
+
+    @objc private func removeSelectedExemption() {
+        let row = exemptTableView.selectedRow
+        guard row >= 0, row < exemptListSorted.count else { return }
+        let bundleID = exemptListSorted[row]
+        settings.exemptBundleIDs.remove(bundleID)
+        exemptTableView.reloadData()
+        refreshSimulatorResult()
+        onSettingsChanged(settings)
+        TLog.notice(.settings, "exemption removed", fields: ["bundleID": bundleID])
+    }
+
+    // MARK: - Export & erase (F-STAT-5)
+
+    @objc private func exportJSON() {
+        guard let database else { return }
+        let data = database.exportJSON()
+        saveExport(data: data, defaultName: "talkremind-export.json")
+    }
+
+    @objc private func exportCSV() {
+        guard let database else { return }
+        let data = Data(database.exportCSV().utf8)
+        saveExport(data: data, defaultName: "talkremind-export.csv")
+    }
+
+    private func saveExport(data: Data, defaultName: String) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = defaultName
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                try data.write(to: url)
+                TLog.notice(.stats, "export saved", fields: ["path": url.path, "bytes": String(data.count)])
+            } catch {
+                TLog.error(.stats, "export save failed", fields: ["error": String(describing: error)])
+                self?.showError("Export konnte nicht gespeichert werden: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    @objc private func eraseAllData() {
+        let alert = NSAlert()
+        alert.messageText = "Alle Daten unwiderruflich löschen?"
+        alert.informativeText = "Löscht alle aufgezeichneten Tippläufe, Hinweise und Diktat-Ereignisse. Einstellungen und die gewählte Diktier-App bleiben erhalten. Das kann nicht rückgängig gemacht werden."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Löschen")
+        alert.addButton(withTitle: "Abbrechen")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        database?.eraseAllData()
+        refreshSimulatorResult()
+    }
+
+    private func showError(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Fehler"
+        alert.informativeText = message
+        alert.alertStyle = .critical
+        alert.runModal()
+    }
+}
+
+extension SettingsWindowController: NSTableViewDataSource, NSTableViewDelegate {
+    func numberOfRows(in tableView: NSTableView) -> Int { exemptListSorted.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        let identifier = NSUserInterfaceItemIdentifier("cell")
+        let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? {
+            let field = NSTextField(labelWithString: "")
+            field.identifier = identifier
+            return field
+        }()
+        cell.stringValue = exemptListSorted[safe: row] ?? ""
+        return cell
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
     }
 }
