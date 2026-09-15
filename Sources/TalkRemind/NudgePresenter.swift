@@ -26,20 +26,10 @@ final class NudgePresenter {
     private var awaitingEscalationEsc = false
     private let escalationWindow: TimeInterval = 1.5
 
-    private let hints = [
-        "Diktieren statt weitertippen",
-        "Deine Diktier-App wartet",
-        "Das ginge auch per Stimme",
-        "Sprechen wäre hier schneller",
-        "Kurz innehalten und sprechen?",
-        "Stimme statt Tastatur?",
-        "Das könntest du auch diktieren",
-        "Zeit für die Diktier-App",
-        "Sprich es einfach",
-        "Tastatur pausieren, Stimme nutzen",
-        "Schneller per Diktat",
-        "Deine Hände könnten Pause machen"
+    private let hintKeys: [L10n.Key] = [
+        .hint1, .hint2, .hint3, .hint4, .hint5, .hint6, .hint7, .hint8, .hint9, .hint10, .hint11, .hint12
     ]
+    private var hints: [String] { hintKeys.map(L10n.t) }
 
     func present(style: NudgeStyle, bundleID: String, hotkeyHint: String, caretBounds: CGRect?, onDismiss: (() -> Void)? = nil) {
         switch style {
@@ -248,7 +238,7 @@ final class NudgePresenter {
             )
             container.addSubview(label)
 
-            let sub = NSTextField(labelWithString: "Klicken oder Esc zum Schließen — löst sich in 10s von selbst auf")
+            let sub = NSTextField(labelWithString: L10n.t(.screenBlockSubtitle))
             sub.font = .systemFont(ofSize: 13)
             sub.textColor = NSColor.white.withAlphaComponent(0.7)
             sub.alignment = .center

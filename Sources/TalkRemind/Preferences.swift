@@ -17,6 +17,12 @@ enum Preferences {
         static let firstLaunchDate = "firstLaunchDate"
         static let calibrationSuggestionShown = "calibrationSuggestionShown"
         static let lastWeeklySummaryAt = "lastWeeklySummaryAt"
+        static let language = "language"
+    }
+
+    static var language: AppLanguage {
+        get { AppLanguage(rawValue: defaults.string(forKey: Keys.language) ?? "") ?? .system }
+        set { defaults.set(newValue.rawValue, forKey: Keys.language) }
     }
 
     static var onboardingCompleted: Bool {
@@ -30,7 +36,7 @@ enum Preferences {
     }
 
     static var chosenDictationAppHotkeyHint: String {
-        get { defaults.string(forKey: Keys.chosenDictationAppHotkeyHint) ?? "deine Diktier-App" }
+        get { defaults.string(forKey: Keys.chosenDictationAppHotkeyHint) ?? L10n.t(.dictationAppGenericFallback) }
         set { defaults.set(newValue, forKey: Keys.chosenDictationAppHotkeyHint) }
     }
 

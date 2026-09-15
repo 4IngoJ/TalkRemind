@@ -68,11 +68,11 @@ final class WeeklySummaryScheduler {
 
         let totals = database.weeklyTotals(now: now)
         let content = UNMutableNotificationContent()
-        content.title = "Deine Woche mit TalkRemind"
+        content.title = L10n.t(.weeklySummaryTitle)
         if let share = totals.dictationShare {
-            content.body = "Diese Woche: \(totals.typedWords) getippte, \(totals.dictatedWords) diktierte Wörter (\(Int(share * 100))% Diktat-Anteil)."
+            content.body = String(format: L10n.t(.weeklySummaryBodyFormat), totals.typedWords, totals.dictatedWords, Int(share * 100))
         } else {
-            content.body = "Noch nicht genug Daten für einen Diktat-Anteil — TalkRemind sammelt weiter."
+            content.body = L10n.t(.weeklySummaryNotEnoughData)
         }
         content.sound = .default
 

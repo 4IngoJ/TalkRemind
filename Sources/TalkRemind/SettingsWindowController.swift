@@ -13,7 +13,7 @@ import TalkRemindCore
 /// `OnboardingWindowController.showPage(_:)`.
 final class SettingsWindowController: NSWindowController {
     private enum Category: Int, CaseIterable {
-        case sensitivity, style, apps, quiet, data, general
+        case sensitivity, style, apps, quiet, data, general, license
 
         var icon: String {
             switch self {
@@ -23,16 +23,18 @@ final class SettingsWindowController: NSWindowController {
             case .quiet: return "moon"
             case .data: return "cylinder"
             case .general: return "gearshape"
+            case .license: return "checkmark.seal"
             }
         }
         var label: String {
             switch self {
-            case .sensitivity: return "Empfindlichkeit"
-            case .style: return "Hinweisstil"
-            case .apps: return "Ausgenommene Apps"
-            case .quiet: return "Ruhezeiten"
-            case .data: return "Daten"
-            case .general: return "Allgemein"
+            case .sensitivity: return L10n.t(.catSensitivity)
+            case .style: return L10n.t(.catStyle)
+            case .apps: return L10n.t(.catApps)
+            case .quiet: return L10n.t(.catQuiet)
+            case .data: return L10n.t(.catData)
+            case .general: return L10n.t(.catGeneral)
+            case .license: return L10n.t(.catLicense)
             }
         }
     }
@@ -52,10 +54,11 @@ final class SettingsWindowController: NSWindowController {
     private let simulatorResultLabel = NSTextField(wrappingLabelWithString: "")
     private let exemptTableView = NSTableView()
     private var addAppPopup = NSPopUpButton()
-    private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Bei Anmeldung starten", target: nil, action: nil)
-    private let quietHoursCheckbox = NSButton(checkboxWithTitle: "Ruhezeit aktiv", target: nil, action: nil)
+    private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: L10n.t(.generalLaunchAtLogin), target: nil, action: nil)
+    private let quietHoursCheckbox = NSButton(checkboxWithTitle: L10n.t(.quietActive), target: nil, action: nil)
     private let quietHoursStartField = NSTextField()
     private let quietHoursEndField = NSTextField()
+    private var languagePopup = NSPopUpButton()
 
     private let presetOrder: [SensitivityPreset] = [.relaxed, .normal, .vigilant, .strict]
     private var exemptListSorted: [String] { settings.exemptBundleIDs.sorted() }
@@ -85,7 +88,7 @@ final class SettingsWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "TalkRemind – Einstellungen"
+        window.title = L10n.t(.settingsWindowTitle)
         window.center()
         super.init(window: window)
 
@@ -162,6 +165,7 @@ final class SettingsWindowController: NSWindowController {
         case .quiet: return buildQuietPane()
         case .data: return buildDataPane()
         case .general: return buildGeneralPane()
+        case .license: return buildLicensePane()
         }
     }
 
@@ -212,7 +216,7 @@ final class SettingsWindowController: NSWindowController {
         card.wantsLayer = true
         card.layer?.backgroundColor = DesignTokens.surfaceSunken.cgColor
         card.layer?.cornerRadius = DesignTokens.Radius.md
-        let cardTitle = NSTextField(labelWithString: "Rückspiel-Simulator (letzte 7 Tage)")
+        let cardTitle = NSTextField(labelWithString: L10n.t(.replaySimulatorTitle))
         cardTitle.font = .boldSystemFont(ofSize: 12)
         cardTitle.frame = NSRect(x: 14, y: 90 - 26, width: view.frame.width - 28, height: 18)
         card.addSubview(cardTitle)
@@ -239,9 +243,9 @@ final class SettingsWindowController: NSWindowController {
 
     private func updateSensitivityLabel() {
         let s = settings.sensitivity
-        let names = ["Entspannt", "Normal", "Wachsam", "Streng"]
+        let names = [L10n.t(.sensitivityRelaxed), L10n.t(.sensitivityNormal), L10n.t(.sensitivityVigilant), L10n.t(.sensitivityStrict)]
         let index = presetOrder.firstIndex(of: settings.preset) ?? 1
-        sensitivityLabel.stringValue = "\(names[index]) — ab \(s.charThreshold) Zeichen, min. \(Int(s.minDuration))s, höchstens \(s.dailyCap)/Tag"
+        sensitivityLabel.stringValue = String(format: L10n.t(.sensitivityDescFormat), names[index], s.charThreshold, Int(s.minDuration), s.dailyCap)
     }
 
     /// F-SET-3: replays TriggerEvaluator over the last 7 days of stored
@@ -249,20 +253,19 @@ final class SettingsWindowController: NSWindowController {
     /// settings, so the consequence is visible before committing to it.
     private func refreshSimulatorResult() {
         guard let database else {
-            simulatorResultLabel.stringValue = "Datenbank nicht verfügbar."
+            simulatorResultLabel.stringValue = L10n.t(.statsDatabaseUnavailable)
             return
         }
         let runs = database.recentTypingRuns(days: 7)
         guard !runs.isEmpty else {
-            simulatorResultLabel.stringValue = "Noch keine Daten aus den letzten 7 Tagen — der Simulator füllt sich, sobald TalkRemind eine Weile mitgelaufen ist."
+            simulatorResultLabel.stringValue = L10n.t(.replaySimulatorNoData)
             return
         }
         let result = ReplaySimulator.replay(runs: runs, settings: settings)
-        var text = "Mit dieser Einstellung hättest du in \(result.daysSpanned) Tagen "
-        text += "\(result.totalNudges) Hinweise bekommen, Ø \(String(format: "%.1f", result.perDayAverage))/Tag."
+        var text = String(format: L10n.t(.replaySimulatorResultFormat), result.daysSpanned, result.totalNudges, String(format: "%.1f", result.perDayAverage))
         if !result.byApp.isEmpty {
             let top = result.byApp.prefix(3).map { "\($0.bundleID): \($0.count)" }.joined(separator: ", ")
-            text += "\nDavon: \(top)"
+            text += "\n\(L10n.t(.replaySimulatorAppsPrefix)): \(top)"
         }
         simulatorResultLabel.stringValue = text
     }
@@ -275,10 +278,10 @@ final class SettingsWindowController: NSWindowController {
         paneTitle(Category.style.label, in: view, y: &y)
 
         let styles: [(NudgeStyle, String, String)] = [
-            (.subtle, "Dezent", "Nur das Menüleistensymbol ändert sich kurz."),
-            (.notable, "Merklich", "Ein kleines Feld erscheint für 3 Sekunden (empfohlen)."),
-            (.textfield, "Textfield", "Ein Hinweis direkt unter der Schreibmarke."),
-            (.screenBlock, "ScreenBlock", "Der Bildschirm verdunkelt sich kurz — für spürbare Erinnerung.")
+            (.subtle, L10n.t(.styleSubtleName), L10n.t(.styleSubtleDesc)),
+            (.notable, L10n.t(.styleNotableName), L10n.t(.styleNotableDesc)),
+            (.textfield, L10n.t(.styleTextfieldName), L10n.t(.styleTextfieldDesc)),
+            (.screenBlock, L10n.t(.styleScreenBlockName), L10n.t(.styleScreenBlockDesc))
         ]
         var buttons: [NSButton] = []
         for (style, name, description) in styles {
@@ -299,7 +302,7 @@ final class SettingsWindowController: NSWindowController {
         styleRadioButtons = buttons
         y -= 10
 
-        let previewButton = NSButton(title: "Vorschau ansehen", target: self, action: #selector(previewStyle))
+        let previewButton = NSButton(title: L10n.t(.previewStyleButton), target: self, action: #selector(previewStyle))
         previewButton.bezelStyle = .rounded
         previewButton.frame = NSRect(x: 0, y: y - 24, width: 150, height: 26)
         view.addSubview(previewButton)
@@ -327,7 +330,7 @@ final class SettingsWindowController: NSWindowController {
         var y = contentContainer.frame.height - 24
         paneTitle(Category.apps.label, in: view, y: &y)
 
-        let caption = NSTextField(labelWithString: "Nie Hinweise, unabhängig von der Empfindlichkeit.")
+        let caption = NSTextField(labelWithString: L10n.t(.exemptAppsCaption))
         caption.font = .systemFont(ofSize: 11)
         caption.textColor = .tertiaryLabelColor
         caption.frame = NSRect(x: 0, y: y, width: view.frame.width, height: 16)
@@ -349,7 +352,7 @@ final class SettingsWindowController: NSWindowController {
         scrollView.documentView = exemptTableView
         view.addSubview(scrollView)
 
-        let removeButton = NSButton(title: "Entfernen", target: self, action: #selector(removeSelectedExemption))
+        let removeButton = NSButton(title: L10n.t(.exemptAppsRemove), target: self, action: #selector(removeSelectedExemption))
         removeButton.frame = NSRect(x: view.frame.width - 80, y: y - 30, width: 80, height: 24)
         view.addSubview(removeButton)
         y -= 190
@@ -358,7 +361,7 @@ final class SettingsWindowController: NSWindowController {
         refreshAddAppPopup()
         view.addSubview(addAppPopup)
 
-        let addButton = NSButton(title: "Hinzufügen", target: self, action: #selector(addExemption))
+        let addButton = NSButton(title: L10n.t(.exemptAppsAdd), target: self, action: #selector(addExemption))
         addButton.frame = NSRect(x: view.frame.width - 90, y: y, width: 90, height: 24)
         view.addSubview(addButton)
 
@@ -369,7 +372,7 @@ final class SettingsWindowController: NSWindowController {
         addAppPopup.removeAllItems()
         let apps = addableApps
         if apps.isEmpty {
-            addAppPopup.addItem(withTitle: "Keine weiteren laufenden Apps")
+            addAppPopup.addItem(withTitle: L10n.t(.exemptAppsNoneAvailable))
             addAppPopup.isEnabled = false
         } else {
             addAppPopup.addItems(withTitles: apps.map(\.name))
@@ -408,13 +411,14 @@ final class SettingsWindowController: NSWindowController {
         var y = contentContainer.frame.height - 24
         paneTitle(Category.quiet.label, in: view, y: &y)
 
-        let caption = NSTextField(labelWithString: "In diesem Zeitfenster kommt nie ein Hinweis.")
+        let caption = NSTextField(labelWithString: L10n.t(.quietCaption))
         caption.font = .systemFont(ofSize: 11)
         caption.textColor = .tertiaryLabelColor
         caption.frame = NSRect(x: 0, y: y, width: view.frame.width, height: 16)
         view.addSubview(caption)
         y -= 26
 
+        quietHoursCheckbox.title = L10n.t(.quietActive)
         quietHoursCheckbox.frame = NSRect(x: 0, y: y, width: 200, height: 20)
         quietHoursCheckbox.target = self
         quietHoursCheckbox.action = #selector(quietHoursChanged)
@@ -422,7 +426,7 @@ final class SettingsWindowController: NSWindowController {
         view.addSubview(quietHoursCheckbox)
         y -= 32
 
-        let fromLabel = NSTextField(labelWithString: "von")
+        let fromLabel = NSTextField(labelWithString: L10n.t(.quietFrom))
         fromLabel.frame = NSRect(x: 0, y: y, width: 30, height: 22)
         view.addSubview(fromLabel)
         quietHoursStartField.frame = NSRect(x: 32, y: y, width: 60, height: 22)
@@ -431,7 +435,7 @@ final class SettingsWindowController: NSWindowController {
         quietHoursStartField.action = #selector(quietHoursTimesChanged)
         view.addSubview(quietHoursStartField)
 
-        let toLabel = NSTextField(labelWithString: "bis")
+        let toLabel = NSTextField(labelWithString: L10n.t(.quietTo))
         toLabel.frame = NSRect(x: 104, y: y, width: 25, height: 22)
         view.addSubview(toLabel)
         quietHoursEndField.frame = NSRect(x: 134, y: y, width: 60, height: 22)
@@ -440,7 +444,7 @@ final class SettingsWindowController: NSWindowController {
         quietHoursEndField.action = #selector(quietHoursTimesChanged)
         view.addSubview(quietHoursEndField)
 
-        let formatHint = NSTextField(labelWithString: "Format HH:MM, z. B. 22:00")
+        let formatHint = NSTextField(labelWithString: L10n.t(.quietFormatHint))
         formatHint.font = .systemFont(ofSize: 10)
         formatHint.textColor = .secondaryLabelColor
         formatHint.frame = NSRect(x: 204, y: y + 2, width: 200, height: 18)
@@ -490,18 +494,18 @@ final class SettingsWindowController: NSWindowController {
         var y = contentContainer.frame.height - 24
         paneTitle(Category.data.label, in: view, y: &y)
 
-        let exportJSONButton = NSButton(title: "Als JSON exportieren…", target: self, action: #selector(exportJSON))
+        let exportJSONButton = NSButton(title: L10n.t(.dataExportJSON), target: self, action: #selector(exportJSON))
         exportJSONButton.frame = NSRect(x: 0, y: y - 24, width: 180, height: 24)
         view.addSubview(exportJSONButton)
 
-        let exportCSVButton = NSButton(title: "Als CSV exportieren…", target: self, action: #selector(exportCSV))
+        let exportCSVButton = NSButton(title: L10n.t(.dataExportCSV), target: self, action: #selector(exportCSV))
         exportCSVButton.frame = NSRect(x: 190, y: y - 24, width: 175, height: 24)
         view.addSubview(exportCSVButton)
         y -= 44
 
         paneDivider(in: view, y: &y)
 
-        let eraseButton = NSButton(title: "Alle Daten löschen…", target: self, action: #selector(eraseAllData))
+        let eraseButton = NSButton(title: L10n.t(.dataEraseAll), target: self, action: #selector(eraseAllData))
         eraseButton.frame = NSRect(x: 0, y: y - 24, width: 180, height: 24)
         eraseButton.contentTintColor = DesignTokens.danger
         view.addSubview(eraseButton)
@@ -531,18 +535,18 @@ final class SettingsWindowController: NSWindowController {
                 TLog.notice(.stats, "export saved", fields: ["path": url.path, "bytes": String(data.count)])
             } catch {
                 TLog.error(.stats, "export save failed", fields: ["error": String(describing: error)])
-                self?.showError("Export konnte nicht gespeichert werden: \(error.localizedDescription)")
+                self?.showError(String(format: L10n.t(.exportErrorFormat), error.localizedDescription))
             }
         }
     }
 
     @objc private func eraseAllData() {
         let alert = NSAlert()
-        alert.messageText = "Alle Daten unwiderruflich löschen?"
-        alert.informativeText = "Löscht alle aufgezeichneten Tippläufe, Hinweise und Diktat-Ereignisse. Einstellungen und die gewählte Diktier-App bleiben erhalten. Das kann nicht rückgängig gemacht werden."
+        alert.messageText = L10n.t(.eraseConfirmTitle)
+        alert.informativeText = L10n.t(.eraseConfirmMessage)
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "Löschen")
-        alert.addButton(withTitle: "Abbrechen")
+        alert.addButton(withTitle: L10n.t(.eraseConfirmButton))
+        alert.addButton(withTitle: L10n.t(.cancelButton))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         database?.eraseAllData()
         refreshSimulatorResult()
@@ -550,7 +554,7 @@ final class SettingsWindowController: NSWindowController {
 
     private func showError(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "Fehler"
+        alert.messageText = L10n.t(.genericErrorTitle)
         alert.informativeText = message
         alert.alertStyle = .critical
         alert.runModal()
@@ -571,7 +575,7 @@ final class SettingsWindowController: NSWindowController {
         view.addSubview(launchAtLoginCheckbox)
         y -= 24
         if !LaunchAtLogin.isAvailable {
-            let hint = NSTextField(labelWithString: "Nur in einer signierten App verfügbar, nicht in diesem Entwicklungsbuild.")
+            let hint = NSTextField(labelWithString: L10n.t(.generalLaunchAtLoginHint))
             hint.font = .systemFont(ofSize: 10)
             hint.textColor = .secondaryLabelColor
             hint.frame = NSRect(x: 20, y: y, width: view.frame.width - 20, height: 14)
@@ -582,7 +586,7 @@ final class SettingsWindowController: NSWindowController {
 
         paneDivider(in: view, y: &y)
 
-        let hotkeyLabel = NSTextField(labelWithString: "Notausgang-Tastenkürzel")
+        let hotkeyLabel = NSTextField(labelWithString: L10n.t(.generalEmergencyHotkey))
         hotkeyLabel.font = .systemFont(ofSize: 12)
         hotkeyLabel.textColor = .secondaryLabelColor
         hotkeyLabel.frame = NSRect(x: 0, y: y - 18, width: 220, height: 18)
@@ -594,6 +598,29 @@ final class SettingsWindowController: NSWindowController {
         hotkeyBadge.alignment = .right
         hotkeyBadge.frame = NSRect(x: view.frame.width - 100, y: y - 18, width: 100, height: 18)
         view.addSubview(hotkeyBadge)
+        y -= 32
+
+        paneDivider(in: view, y: &y)
+
+        let languageLabel = NSTextField(labelWithString: L10n.t(.sectionLanguage))
+        languageLabel.font = .systemFont(ofSize: 12)
+        languageLabel.textColor = .secondaryLabelColor
+        languageLabel.frame = NSRect(x: 0, y: y - 18, width: 100, height: 18)
+        view.addSubview(languageLabel)
+
+        languagePopup = NSPopUpButton(frame: NSRect(x: view.frame.width - 180, y: y - 22, width: 180, height: 26))
+        languagePopup.addItems(withTitles: AppLanguage.allCases.map(\.displayName))
+        languagePopup.selectItem(at: AppLanguage.allCases.firstIndex(of: Preferences.language) ?? 0)
+        languagePopup.target = self
+        languagePopup.action = #selector(languageChanged)
+        view.addSubview(languagePopup)
+        y -= 30
+
+        let languageHint = NSTextField(labelWithString: L10n.t(.languageHint))
+        languageHint.font = .systemFont(ofSize: 10)
+        languageHint.textColor = .tertiaryLabelColor
+        languageHint.frame = NSRect(x: 0, y: y, width: view.frame.width, height: 14)
+        view.addSubview(languageHint)
 
         return view
     }
@@ -604,6 +631,33 @@ final class SettingsWindowController: NSWindowController {
         if !succeeded {
             launchAtLoginCheckbox.state = enabled ? .off : .on // revert the checkbox to match reality
         }
+    }
+
+    /// Changing this rebuilds the whole window rather than just re-reading
+    /// labels in place — simplest way to guarantee every string on screen
+    /// (sidebar included) picks up the new language immediately, matching
+    /// how `showCategory` already rebuilds a pane's content wholesale.
+    @objc private func languageChanged() {
+        Preferences.language = AppLanguage.allCases[languagePopup.indexOfSelectedItem]
+        TLog.notice(.settings, "language changed", fields: ["language": Preferences.language.rawValue])
+        window?.title = L10n.t(.settingsWindowTitle)
+        for (category, button) in sidebarButtons {
+            button.title = "  \(category.label)"
+        }
+        showCategory(selectedCategory)
+    }
+
+    // MARK: - Lizenz
+
+    private func buildLicensePane() -> NSView {
+        let view = NSView(frame: contentContainer.bounds)
+        var y = contentContainer.frame.height - 24
+        paneTitle(Category.license.label, in: view, y: &y)
+
+        let section = LicenseSectionView(frame: NSRect(x: 0, y: y - 220, width: view.frame.width, height: 220))
+        view.addSubview(section)
+
+        return view
     }
 }
 

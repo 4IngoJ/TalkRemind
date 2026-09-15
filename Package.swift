@@ -10,7 +10,8 @@ let package = Package(
         .executable(name: "TalkRemind", targets: ["TalkRemind"])
     ],
     dependencies: [
-        .package(url: "https://github.com/groue/GRDB.swift.git", from: "6.29.0")
+        .package(url: "https://github.com/groue/GRDB.swift.git", from: "6.29.0"),
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0")
     ],
     targets: [
         // Pure logic: state machines, trigger/block decisions, adaptive policy.
@@ -35,7 +36,7 @@ let package = Package(
         // The app itself: menu bar UI, diagnostics window, wiring.
         .executableTarget(
             name: "TalkRemind",
-            dependencies: ["TalkRemindCore", "TalkRemindSensing"],
+            dependencies: ["TalkRemindCore", "TalkRemindSensing", .product(name: "Sparkle", package: "Sparkle")],
             path: "Sources/TalkRemind",
             resources: [
                 .copy("Resources/dictation-apps.json")

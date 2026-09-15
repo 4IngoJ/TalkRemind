@@ -29,9 +29,17 @@ APP_DIR="$BIN_PATH/TalkRemind.app"
 CONTENTS="$APP_DIR/Contents"
 
 rm -rf "$APP_DIR"
-mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
+mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Frameworks" "$CONTENTS/Resources"
 cp "$BIN_PATH/TalkRemind" "$CONTENTS/MacOS/TalkRemind"
 cp "$(dirname "$0")/Info.plist" "$CONTENTS/Info.plist"
+
+# Sparkle ships as a dynamic framework (with a bundled XPC installer
+# helper) rather than something SPM statically links — it has to be
+# physically present in the bundle, at the standard Contents/Frameworks
+# location the added rpath below points at. Mirrors sideschedule's
+# build-app.sh, which established this pattern first.
+cp -R "$BIN_PATH/Sparkle.framework" "$CONTENTS/Frameworks/Sparkle.framework"
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$CONTENTS/MacOS/TalkRemind" 2>/dev/null || true
 
 if [ -f "$(dirname "$0")/AppIcon.icns" ]; then
   cp "$(dirname "$0")/AppIcon.icns" "$CONTENTS/Resources/AppIcon.icns"
@@ -39,15 +47,24 @@ else
   echo "warning: Scripts/AppIcon.icns missing — run Scripts/generate-icon.sh first, or the app will show a generic icon" >&2
 fi
 
-# SwiftPM's generated resource_bundle_accessor.swift looks for the
-# resource bundle at Bundle.main.bundleURL + "TalkRemind_TalkRemind.bundle"
-# — that's the .app's own root, NOT Contents/Resources (verified by
-# reading the actual generated accessor rather than assuming). Get this
-# wrong and every DictationAppsCatalog.load() call fails at runtime with
-# "dictation-apps.json not found in bundle" — silent from the Finder,
-# obvious in the log.
+# Two different resource_bundle_accessor.swift shapes get generated
+# depending on which build system actually ran (verified by reading both
+# generated accessors rather than assuming one applies to both):
+#  - plain `swift build` (single-arch debug): looks for the bundle at
+#    Bundle.main.bundleURL + "TalkRemind_TalkRemind.bundle" — the .app's
+#    own ROOT, not Contents/Resources.
+#  - xcodebuild/XCBuild (universal release, triggered by --arch twice):
+#    looks at Bundle.main.resourceURL first — Contents/Resources — falling
+#    back to the bundle root only if that's missing.
+# Contents/Resources is also the only one of the two that `codesign`
+# accepts without complaint ("unsealed contents present in the bundle
+# root" otherwise) — so that's the canonical copy for every config, with
+# the root copy added only for debug, which is never signed/distributed.
 if [ -d "$BIN_PATH/TalkRemind_TalkRemind.bundle" ]; then
-  cp -R "$BIN_PATH/TalkRemind_TalkRemind.bundle" "$APP_DIR/TalkRemind_TalkRemind.bundle"
+  cp -R "$BIN_PATH/TalkRemind_TalkRemind.bundle" "$CONTENTS/Resources/TalkRemind_TalkRemind.bundle"
+  if [ "$CONFIG" != "release" ]; then
+    cp -R "$BIN_PATH/TalkRemind_TalkRemind.bundle" "$APP_DIR/TalkRemind_TalkRemind.bundle"
+  fi
 else
   echo "warning: TalkRemind_TalkRemind.bundle not found at $BIN_PATH — dictation-apps.json will fail to load" >&2
 fi

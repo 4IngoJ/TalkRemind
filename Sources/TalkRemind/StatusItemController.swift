@@ -16,6 +16,8 @@ final class StatusItemController: NSObject {
     private let onPause: (TimeInterval, String) -> Void
     private let onPauseIndefinitely: () -> Void
     private let onResume: () -> Void
+    private let onCheckForUpdates: () -> Void
+    private let onShowLicense: () -> Void
     private let onQuit: () -> Void
 
     private var pausedUntil: Date?
@@ -40,6 +42,8 @@ final class StatusItemController: NSObject {
         onPause: @escaping (TimeInterval, String) -> Void,
         onPauseIndefinitely: @escaping () -> Void,
         onResume: @escaping () -> Void,
+        onCheckForUpdates: @escaping () -> Void,
+        onShowLicense: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
         self.onShowDiagnostics = onShowDiagnostics
@@ -49,6 +53,8 @@ final class StatusItemController: NSObject {
         self.onPause = onPause
         self.onPauseIndefinitely = onPauseIndefinitely
         self.onResume = onResume
+        self.onCheckForUpdates = onCheckForUpdates
+        self.onShowLicense = onShowLicense
         self.onQuit = onQuit
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
@@ -100,13 +106,13 @@ final class StatusItemController: NSObject {
     private func buildMenu() {
         let menu = NSMenu()
 
-        let statsItem = NSMenuItem(title: "Statistik heute…", action: #selector(showStats), keyEquivalent: "")
+        let statsItem = NSMenuItem(title: L10n.t(.menuStatsToday), action: #selector(showStats), keyEquivalent: "")
         statsItem.target = self
         menu.addItem(statsItem)
-        let settingsItem = NSMenuItem(title: "Einstellungen…", action: #selector(showSettings), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: L10n.t(.menuSettings), action: #selector(showSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
-        let diagnosticsItem = NSMenuItem(title: "Diagnose anzeigen…", action: #selector(showDiagnostics), keyEquivalent: "")
+        let diagnosticsItem = NSMenuItem(title: L10n.t(.menuDiagnostics), action: #selector(showDiagnostics), keyEquivalent: "")
         diagnosticsItem.target = self
         menu.addItem(diagnosticsItem)
 
@@ -117,7 +123,7 @@ final class StatusItemController: NSObject {
             item.representedObject = style
             testMenu.addItem(item)
         }
-        let testItem = NSMenuItem(title: "Hinweisstil testen", action: nil, keyEquivalent: "")
+        let testItem = NSMenuItem(title: L10n.t(.menuTestStyle), action: nil, keyEquivalent: "")
         testItem.submenu = testMenu
         menu.addItem(testItem)
         menu.addItem(.separator())
@@ -126,8 +132,8 @@ final class StatusItemController: NSObject {
         // emergency hotkey can pause" state of things.
         let pauseMenu = NSMenu()
         let options: [(String, TimeInterval)] = [
-            ("30 Minuten", 30 * 60),
-            ("2 Stunden", 2 * 3600),
+            (L10n.t(.menuPause30Min), 30 * 60),
+            (L10n.t(.menuPause2Hours), 2 * 3600),
         ]
         for (title, seconds) in options {
             let item = NSMenuItem(title: title, action: #selector(pauseSelected(_:)), keyEquivalent: "")
@@ -135,43 +141,55 @@ final class StatusItemController: NSObject {
             item.representedObject = seconds
             pauseMenu.addItem(item)
         }
-        let untilEveningItem = NSMenuItem(title: "Bis heute Abend", action: #selector(pauseUntilEvening), keyEquivalent: "")
+        let untilEveningItem = NSMenuItem(title: L10n.t(.menuPauseUntilEvening), action: #selector(pauseUntilEvening), keyEquivalent: "")
         untilEveningItem.target = self
         pauseMenu.addItem(untilEveningItem)
-        let untilTomorrowItem = NSMenuItem(title: "Bis morgen früh", action: #selector(pauseUntilTomorrow), keyEquivalent: "")
+        let untilTomorrowItem = NSMenuItem(title: L10n.t(.menuPauseUntilTomorrow), action: #selector(pauseUntilTomorrow), keyEquivalent: "")
         untilTomorrowItem.target = self
         pauseMenu.addItem(untilTomorrowItem)
-        let indefiniteItem = NSMenuItem(title: "Bis auf Weiteres", action: #selector(pauseIndefinitelySelected), keyEquivalent: "")
+        let indefiniteItem = NSMenuItem(title: L10n.t(.menuPauseIndefinitely), action: #selector(pauseIndefinitelySelected), keyEquivalent: "")
         indefiniteItem.target = self
         pauseMenu.addItem(indefiniteItem)
         pauseMenu.addItem(.separator())
-        let resumeItem = NSMenuItem(title: "Fortsetzen", action: #selector(resumeSelected), keyEquivalent: "")
+        let resumeItem = NSMenuItem(title: L10n.t(.menuResume), action: #selector(resumeSelected), keyEquivalent: "")
         resumeItem.target = self
         pauseMenu.addItem(resumeItem)
 
-        let pauseTopItem = NSMenuItem(title: "Pausieren", action: nil, keyEquivalent: "")
+        let pauseTopItem = NSMenuItem(title: L10n.t(.menuPause), action: nil, keyEquivalent: "")
         pauseTopItem.submenu = pauseMenu
         menu.addItem(pauseTopItem)
 
-        pauseStatusItem = NSMenuItem(title: "Aktiv", action: nil, keyEquivalent: "")
+        pauseStatusItem = NSMenuItem(title: L10n.t(.menuActive), action: nil, keyEquivalent: "")
         pauseStatusItem.isEnabled = false
         menu.addItem(pauseStatusItem)
         menu.addItem(.separator())
 
-        permissionItem = NSMenuItem(title: "Bedienungshilfen: wird geprüft…", action: nil, keyEquivalent: "")
+        let updatesItem = NSMenuItem(title: L10n.t(.menuCheckForUpdates), action: #selector(checkForUpdates), keyEquivalent: "")
+        updatesItem.target = self
+        menu.addItem(updatesItem)
+
+        let licenseItem = NSMenuItem(title: L10n.t(.menuLicense), action: #selector(showLicense), keyEquivalent: "")
+        licenseItem.target = self
+        menu.addItem(licenseItem)
+        menu.addItem(.separator())
+
+        permissionItem = NSMenuItem(title: L10n.t(.permissionChecking), action: nil, keyEquivalent: "")
         menu.addItem(permissionItem)
         menu.addItem(.separator())
-        let quitItem = NSMenuItem(title: "Beenden", action: #selector(quit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L10n.t(.menuQuit), action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
         self.menu = menu
     }
 
+    @objc private func checkForUpdates() { onCheckForUpdates() }
+    @objc private func showLicense() { onShowLicense() }
+
     func updatePermissionState(trusted: Bool) {
-        permissionItem.title = trusted ? "Bedienungshilfen: erteilt" : "Bedienungshilfen: fehlt — Klick öffnet Systemeinstellungen"
+        permissionItem.title = trusted ? L10n.t(.permissionGranted) : L10n.t(.permissionMissing)
         pausedUntil = nil
-        pauseStatusItem.title = "Aktiv"
+        pauseStatusItem.title = L10n.t(.menuActive)
         glyphState = trusted ? .still : .noPermission
         refreshIcon()
     }
@@ -270,10 +288,10 @@ final class StatusItemController: NSObject {
 
     private func styleDisplayName(_ style: NudgeStyle) -> String {
         switch style {
-        case .subtle: return "Dezent"
-        case .notable: return "Merklich"
-        case .textfield: return "Textfield"
-        case .screenBlock: return "ScreenBlock"
+        case .subtle: return L10n.t(.styleSubtleName)
+        case .notable: return L10n.t(.styleNotableName)
+        case .textfield: return L10n.t(.styleTextfieldName)
+        case .screenBlock: return L10n.t(.styleScreenBlockName)
         }
     }
 
@@ -294,7 +312,7 @@ final class StatusItemController: NSObject {
         components.hour = 20
         let evening = calendar.date(from: components) ?? now.addingTimeInterval(4 * 3600)
         let seconds = max(60, evening.timeIntervalSince(now))
-        onPause(seconds, "Bis heute Abend")
+        onPause(seconds, L10n.t(.menuPauseUntilEvening))
     }
 
     @objc private func pauseUntilTomorrow() {
@@ -304,7 +322,7 @@ final class StatusItemController: NSObject {
         var components = calendar.dateComponents([.year, .month, .day], from: tomorrow)
         components.hour = 7
         let tomorrowMorning = calendar.date(from: components) ?? tomorrow
-        onPause(tomorrowMorning.timeIntervalSince(now), "Bis morgen früh")
+        onPause(tomorrowMorning.timeIntervalSince(now), L10n.t(.menuPauseUntilTomorrow))
     }
 
     @objc private func pauseIndefinitelySelected() { onPauseIndefinitely() }

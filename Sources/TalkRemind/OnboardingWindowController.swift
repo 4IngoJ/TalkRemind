@@ -10,8 +10,8 @@ import TalkRemindSensing
 final class OnboardingWindowController: NSWindowController {
     private let pages: [NSView]
     private var currentPageIndex = 0
-    private let nextButton = NSButton(title: "Weiter", target: nil, action: nil)
-    private let backButton = NSButton(title: "Zurück", target: nil, action: nil)
+    private let nextButton = NSButton(title: L10n.t(.onboardingNext), target: nil, action: nil)
+    private let backButton = NSButton(title: L10n.t(.onboardingBack), target: nil, action: nil)
 
     // Step 2 state
     private let permissionStatusLabel = NSTextField(labelWithString: "")
@@ -42,7 +42,7 @@ final class OnboardingWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "TalkRemind – Willkommen"
+        window.title = L10n.t(.onboardingWindowTitle)
         window.center()
 
         self.pages = []
@@ -112,7 +112,7 @@ final class OnboardingWindowController: NSWindowController {
         pageContainer.addSubview(page)
         currentPageIndex = index
         backButton.isHidden = index == 0
-        nextButton.title = index == pagesStorage.count - 1 ? "Fertig" : "Weiter"
+        nextButton.title = index == pagesStorage.count - 1 ? L10n.t(.onboardingFinish) : L10n.t(.onboardingNext)
         for (i, dot) in dotViews.enumerated() {
             dot.layer?.backgroundColor = (i == index ? DesignTokens.accent : DesignTokens.borderStrong).cgColor
         }
@@ -137,7 +137,7 @@ final class OnboardingWindowController: NSWindowController {
         stopDictationTest()
         if let selectedID = catalog.apps[safe: appPopup.indexOfSelectedItem]?.bundleId {
             Preferences.chosenDictationAppBundleID = selectedID
-            Preferences.chosenDictationAppHotkeyHint = catalog.apps[safe: appPopup.indexOfSelectedItem]?.defaultHotkeyHint ?? "deine Diktier-App"
+            Preferences.chosenDictationAppHotkeyHint = catalog.apps[safe: appPopup.indexOfSelectedItem]?.defaultHotkeyHint ?? L10n.t(.dictationAppGenericFallback)
         }
         Preferences.chosenStyle = selectedStyle
         if LaunchAtLogin.isAvailable {
@@ -156,18 +156,12 @@ final class OnboardingWindowController: NSWindowController {
 
     private static func makeIntroPage() -> NSView {
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 270))
-        let title = NSTextField(labelWithString: "Willkommen bei TalkRemind")
+        let title = NSTextField(labelWithString: L10n.t(.onb0Title))
         title.font = .boldSystemFont(ofSize: 18)
         title.frame = NSRect(x: 20, y: 220, width: 400, height: 30)
         view.addSubview(title)
 
-        let body = NSTextField(wrappingLabelWithString: """
-        TalkRemind bemerkt, wenn du längere Texte tippst, obwohl eine Diktier-App bereit steht — und erinnert dich im richtigen Moment, stattdessen zu sprechen.
-
-        Kein Text verlässt dein Gerät. TalkRemind zählt Tastenanschläge und liest Zeichenzahlen, nie den Inhalt dessen, was du schreibst oder sprichst.
-
-        Die App braucht zwei kurze Einrichtungsschritte, dann läuft sie im Hintergrund.
-        """)
+        let body = NSTextField(wrappingLabelWithString: "\(L10n.t(.onb0Body1))\n\n\(L10n.t(.onb0Body2))\n\n\(L10n.t(.onb0Body3))")
         body.frame = NSRect(x: 20, y: 40, width: 400, height: 170)
         body.font = .systemFont(ofSize: 13)
         view.addSubview(body)
@@ -178,21 +172,17 @@ final class OnboardingWindowController: NSWindowController {
 
     private func makePermissionPage() -> NSView {
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 270))
-        let title = NSTextField(labelWithString: "Bedienungshilfen erlauben")
+        let title = NSTextField(labelWithString: L10n.t(.onb1Title))
         title.font = .boldSystemFont(ofSize: 18)
         title.frame = NSRect(x: 20, y: 220, width: 400, height: 30)
         view.addSubview(title)
 
-        let body = NSTextField(wrappingLabelWithString: """
-        TalkRemind liest Tastenanschläge rein beobachtend mit — sie werden nicht verändert und nirgends als Zeichen gespeichert. Dafür braucht macOS die Berechtigung "Bedienungshilfen".
-
-        Technisch passiert das über einen CGEventTap im Modus "listenOnly": der Quelltext dafür liegt in KeystrokeTap.swift und speichert zu keinem Zeitpunkt, welche Taste gedrückt wurde — nur ob es ein Zeichen, eine Löschung oder eine Navigationstaste war.
-        """)
+        let body = NSTextField(wrappingLabelWithString: "\(L10n.t(.onb1Body1))\n\n\(L10n.t(.onb1Body2))")
         body.frame = NSRect(x: 20, y: 120, width: 400, height: 100)
         body.font = .systemFont(ofSize: 13)
         view.addSubview(body)
 
-        let grantButton = NSButton(title: "Berechtigung erteilen…", target: self, action: #selector(requestPermission))
+        let grantButton = NSButton(title: L10n.t(.onb1GrantButton), target: self, action: #selector(requestPermission))
         grantButton.frame = NSRect(x: 20, y: 80, width: 200, height: 28)
         view.addSubview(grantButton)
 
@@ -211,7 +201,7 @@ final class OnboardingWindowController: NSWindowController {
 
     private func refreshPermissionStatus() {
         let trusted = Permissions.isAccessibilityTrusted()
-        permissionStatusLabel.stringValue = trusted ? "✓ Erteilt" : "Noch nicht erteilt — Klick öffnet die Systemeinstellungen."
+        permissionStatusLabel.stringValue = trusted ? L10n.t(.onb1StatusGranted) : L10n.t(.onb1StatusNotGranted)
         permissionStatusLabel.textColor = trusted ? .systemGreen : .secondaryLabelColor
     }
 
@@ -219,22 +209,22 @@ final class OnboardingWindowController: NSWindowController {
 
     private func makeDictationAppPage() -> NSView {
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 270))
-        let title = NSTextField(labelWithString: "Deine Diktier-App")
+        let title = NSTextField(labelWithString: L10n.t(.onb2Title))
         title.font = .boldSystemFont(ofSize: 18)
         title.frame = NSRect(x: 20, y: 220, width: 400, height: 30)
         view.addSubview(title)
 
-        let body = NSTextField(wrappingLabelWithString: "Welche App nutzt du zum Diktieren? TalkRemind zeigt ihren Hotkey im Hinweis.")
+        let body = NSTextField(wrappingLabelWithString: L10n.t(.onb2Body))
         body.frame = NSRect(x: 20, y: 190, width: 400, height: 40)
         body.font = .systemFont(ofSize: 13)
         view.addSubview(body)
 
         for app in catalog.apps {
             let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleId) != nil
-            appPopup.addItem(withTitle: installed ? "\(app.displayName) (installiert)" : app.displayName)
+            appPopup.addItem(withTitle: installed ? "\(app.displayName)\(L10n.t(.onb2InstalledSuffix))" : app.displayName)
         }
         if appPopup.numberOfItems == 0 {
-            appPopup.addItem(withTitle: "Apple Diktat")
+            appPopup.addItem(withTitle: L10n.t(.onb2DefaultAppName))
         }
         let installedIndices = catalog.apps.indices.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: catalog.apps[$0].bundleId) != nil }
         if let firstInstalled = installedIndices.first {
@@ -246,13 +236,13 @@ final class OnboardingWindowController: NSWindowController {
         // offer a way to change it, collapsed by default.
         appPopup.frame = NSRect(x: 20, y: 155, width: 300, height: 26)
         if installedIndices.count == 1 {
-            let confirmedLabel = NSTextField(labelWithString: "✓ \(catalog.apps[installedIndices[0]].displayName) erkannt")
+            let confirmedLabel = NSTextField(labelWithString: String(format: L10n.t(.onb2SingleAppConfirmedFormat), catalog.apps[installedIndices[0]].displayName))
             confirmedLabel.font = .systemFont(ofSize: 13, weight: .medium)
             confirmedLabel.frame = NSRect(x: 20, y: 158, width: 260, height: 20)
             view.addSubview(confirmedLabel)
             detectedAppConfirmationLabel = confirmedLabel
 
-            let changeButton = NSButton(title: "Andere App wählen", target: self, action: #selector(revealAppPicker))
+            let changeButton = NSButton(title: L10n.t(.onb2ChooseOtherApp), target: self, action: #selector(revealAppPicker))
             changeButton.bezelStyle = .inline
             changeButton.frame = NSRect(x: 285, y: 155, width: 135, height: 24)
             view.addSubview(changeButton)
@@ -262,14 +252,14 @@ final class OnboardingWindowController: NSWindowController {
         }
         view.addSubview(appPopup)
 
-        let testButton = NSButton(title: "Jetzt testen (20s)", target: self, action: #selector(startDictationTest))
+        let testButton = NSButton(title: L10n.t(.onb2TestButton), target: self, action: #selector(startDictationTest))
         testButton.frame = NSRect(x: 20, y: 115, width: 160, height: 28)
         view.addSubview(testButton)
 
         testResultLabel.frame = NSRect(x: 20, y: 40, width: 400, height: 65)
         testResultLabel.font = .systemFont(ofSize: 12)
         testResultLabel.textColor = .secondaryLabelColor
-        testResultLabel.stringValue = "Diktiere kurz etwas, während der Test läuft, um die Erkennung zu bestätigen. Du kannst auch ohne Test fortfahren."
+        testResultLabel.stringValue = L10n.t(.onb2TestNotConfirmed)
         view.addSubview(testResultLabel)
 
         return view
@@ -291,7 +281,7 @@ final class OnboardingWindowController: NSWindowController {
         testStartedAt = startedAt
         testDeadline = startedAt.addingTimeInterval(20)
         testResultLabel.textColor = .secondaryLabelColor
-        testResultLabel.stringValue = "Läuft… diktiere jetzt kurz etwas mit \(entry.displayName)."
+        testResultLabel.stringValue = String(format: L10n.t(.onb2LoadingFormat), entry.displayName)
 
         testTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
             guard let self else { timer.invalidate(); return }
@@ -309,7 +299,7 @@ final class OnboardingWindowController: NSWindowController {
 
             if Date() >= deadline {
                 TLog.warning(.dictation, "onboarding test: not confirmed within 20s", fields: ["app": entry.bundleId])
-                self.testResultLabel.stringValue = "Nicht bestätigt in 20 Sekunden. Das muss nichts heißen — manche Apps fügen Text ein, ohne dabei das Mikrofon länger sichtbar zu belegen. Du kannst trotzdem fortfahren."
+                self.testResultLabel.stringValue = L10n.t(.onb2TimeoutMessage)
                 self.testResultLabel.textColor = .systemOrange
                 self.stopDictationTest()
             }
@@ -328,7 +318,7 @@ final class OnboardingWindowController: NSWindowController {
         let assumedTypingWordsPerSecond = 0.67  // ~40 wpm
         let estimatedWords = max(1, Int((elapsedSeconds * assumedSpeakingWordsPerSecond).rounded()))
         let typingSeconds = Double(estimatedWords) / assumedTypingWordsPerSecond
-        return "✓ Erkannt — \(appName) hat das Mikrofon \(String(format: "%.0f", elapsedSeconds))s belegt, geschätzt \(estimatedWords) Wörter. Getippt hättest du dafür schätzungsweise \(String(format: "%.0f", typingSeconds))s gebraucht."
+        return String(format: L10n.t(.onb2SuccessMessageFormat), appName, elapsedSeconds, estimatedWords, typingSeconds)
     }
 
     private func stopDictationTest() {
@@ -343,16 +333,16 @@ final class OnboardingWindowController: NSWindowController {
 
     private func makeStylePage() -> NSView {
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 270))
-        let title = NSTextField(labelWithString: "Wie soll der Hinweis aussehen?")
+        let title = NSTextField(labelWithString: L10n.t(.onb3Title))
         title.font = .boldSystemFont(ofSize: 18)
         title.frame = NSRect(x: 20, y: 220, width: 400, height: 30)
         view.addSubview(title)
 
         let styles: [(NudgeStyle, String, String)] = [
-            (.subtle, "Dezent", "Nur das Menüleistensymbol ändert sich kurz."),
-            (.notable, "Merklich", "Ein kleines Feld erscheint für 3 Sekunden (empfohlen)."),
-            (.textfield, "Textfield", "Ein Hinweis direkt unter der Schreibmarke."),
-            (.screenBlock, "ScreenBlock", "Der Bildschirm verdunkelt sich kurz — für spürbare Erinnerung.")
+            (.subtle, L10n.t(.styleSubtleName), L10n.t(.styleSubtleDesc)),
+            (.notable, L10n.t(.styleNotableName), L10n.t(.styleNotableDesc)),
+            (.textfield, L10n.t(.styleTextfieldName), L10n.t(.styleTextfieldDesc)),
+            (.screenBlock, L10n.t(.styleScreenBlockName), L10n.t(.styleScreenBlockDesc))
         ]
 
         var y = 175
@@ -380,13 +370,13 @@ final class OnboardingWindowController: NSWindowController {
         // V2: suggested on by default — a background app that needs to be
         // started by hand after every restart won't be running when it
         // matters most.
-        launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Bei Anmeldung starten", target: nil, action: nil)
+        launchAtLoginCheckbox = NSButton(checkboxWithTitle: L10n.t(.generalLaunchAtLogin), target: nil, action: nil)
         launchAtLoginCheckbox.frame = NSRect(x: 20, y: 20, width: 250, height: 20)
         launchAtLoginCheckbox.state = .on
         launchAtLoginCheckbox.isEnabled = LaunchAtLogin.isAvailable
         if !LaunchAtLogin.isAvailable {
             launchAtLoginCheckbox.state = .off
-            launchAtLoginCheckbox.title = "Bei Anmeldung starten (nur in signierter App)"
+            launchAtLoginCheckbox.title = L10n.t(.generalLaunchAtLoginUnavailableTitle)
         }
         view.addSubview(launchAtLoginCheckbox)
 

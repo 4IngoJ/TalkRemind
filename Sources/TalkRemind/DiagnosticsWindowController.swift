@@ -30,7 +30,7 @@ final class DiagnosticsWindowController: NSWindowController {
             backing: .buffered,
             defer: false
         )
-        window.title = "TalkRemind – Diagnose"
+        window.title = L10n.t(.diagnosticsWindowTitle)
         window.center()
         self.init(window: window)
 
@@ -43,16 +43,16 @@ final class DiagnosticsWindowController: NSWindowController {
         tableScroll.borderType = .bezelBorder
 
         let timeColumn = NSTableColumn(identifier: .init("time"))
-        timeColumn.title = "Zeit"
+        timeColumn.title = L10n.t(.diagnosticsColTime)
         timeColumn.width = 80
         let appColumn = NSTableColumn(identifier: .init("app"))
-        appColumn.title = "App"
+        appColumn.title = L10n.t(.diagnosticsColApp)
         appColumn.width = 160
         let charsColumn = NSTableColumn(identifier: .init("chars"))
-        charsColumn.title = "Zeichen"
+        charsColumn.title = L10n.t(.diagnosticsColChars)
         charsColumn.width = 70
         let resultColumn = NSTableColumn(identifier: .init("result"))
-        resultColumn.title = "Ergebnis"
+        resultColumn.title = L10n.t(.diagnosticsColResult)
         resultColumn.width = 380
 
         [timeColumn, appColumn, charsColumn, resultColumn].forEach { tableView.addTableColumn($0) }

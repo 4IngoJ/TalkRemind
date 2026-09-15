@@ -26,8 +26,13 @@
 	<string>© 2026 Ingo Jurz</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
-	<!-- No Sparkle keys yet — Etappe 6 (Signierung/Notarisierung/Sparkle)
-	     hasn't started. Add SUFeedURL/SUPublicEDKey/SUEnableAutomaticChecks
-	     here once that's set up, mirroring sideschedule's Info.plist. -->
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/4IngoJ/TalkRemind-releases/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>QEP633G2mV4lEqr+49ADGpVgELlEMSmFmQTFefeX3gw=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 </dict>
 </plist>

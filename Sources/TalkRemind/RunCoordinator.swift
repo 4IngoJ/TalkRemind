@@ -244,7 +244,7 @@ final class RunCoordinator {
         let record = NudgeRecord(at: ks.at, bundleID: ks.bundleID, style: style)
         history.recentNudges.append(record)
         database?.recordNudge(record, fellBack: false)
-        recordTriggerCheck(bundleID: ks.bundleID, charCount: acc.chars, result: "Hinweis gezeigt (Slow-Writer): \(style.rawValue)")
+        recordTriggerCheck(bundleID: ks.bundleID, charCount: acc.chars, result: "\(L10n.t(.diagnosticsNudgeShownSlowWriterPrefix)): \(style.rawValue)")
         TLog.notice(.nudge, "NUDGE FIRED (slow writer)", fields: [
             "bundleID": ks.bundleID, "style": style.rawValue, "accumulatedChars": String(acc.chars),
             "accumulatedActiveSeconds": String(format: "%.1f", acc.activeSeconds)
@@ -397,10 +397,10 @@ final class RunCoordinator {
             // and both the DB table and the on-screen table would be useless.
             if reason != .belowThreshold && reason != .notRecentEnough && reason != .alreadyNudgedInRun {
                 database?.recordNudge(NudgeRecord(at: Date(), bundleID: bundleID, style: settings.style), suppressedBy: reason.rawValue)
-                recordTriggerCheck(bundleID: bundleID, charCount: run.charCount, result: "kein Hinweis: \(reason.rawValue)")
+                recordTriggerCheck(bundleID: bundleID, charCount: run.charCount, result: "\(L10n.t(.diagnosticsNoNudgePrefix)): \(reason.rawValue)")
             }
         case .nudge(let style, let forcedBySlowWriter):
-            recordTriggerCheck(bundleID: bundleID, charCount: run.charCount, result: "Hinweis gezeigt: \(style.rawValue)")
+            recordTriggerCheck(bundleID: bundleID, charCount: run.charCount, result: "\(L10n.t(.diagnosticsNudgeShownPrefix)): \(style.rawValue)")
             fireNudge(bundleID: bundleID, style: style, run: run, forcedBySlowWriter: forcedBySlowWriter, caretBounds: snapshot.insertionPointBounds)
         }
     }

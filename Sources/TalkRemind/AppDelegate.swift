@@ -1,9 +1,15 @@
 import AppKit
+import Sparkle
 import TalkRemindCore
 import TalkRemindSensing
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItemController: StatusItemController?
+    private let updaterController = SPUStandardUpdaterController(
+        startingUpdater: true,
+        updaterDelegate: nil,
+        userDriverDelegate: nil
+    )
     private var diagnosticsWindowController: DiagnosticsWindowController?
     private var runCoordinator: RunCoordinator?
     private var permissionCheckTimer: Timer?
@@ -11,12 +17,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statsPopoverController: StatsPopoverController?
     private var settingsWindowController: SettingsWindowController?
     private var onboardingWindowController: OnboardingWindowController?
+    private var licenseGateWindowController: LicenseGateWindowController?
+    private var licenseObserver: NSObjectProtocol?
     private var emergencyHotkeyMonitor: Any?
     private var emergencyPauseTimer: Timer?
     private var weeklySummaryScheduler: WeeklySummaryScheduler?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         TLog.info(.app, "TalkRemind launching", fields: ["logFile": TLog.logFileURL.path])
+
+        LicenseManager.shared.refreshStatus()
+        Task { await LicenseManager.shared.validateStoredLicenseInBackground() }
+        licenseObserver = NotificationCenter.default.addObserver(forName: LicenseManager.stateChangedNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.handleLicenseStateChanged()
+        }
+        if !LicenseManager.shared.isUsable {
+            showLicenseWindow(forced: true)
+        }
 
         let diagnostics = DiagnosticsWindowController()
         diagnosticsWindowController = diagnostics
@@ -29,6 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onPause: { [weak self] seconds, label in self?.pause(for: seconds, label: label) },
             onPauseIndefinitely: { [weak self] in self?.pauseIndefinitely() },
             onResume: { [weak self] in self?.resumeFromPause() },
+            onCheckForUpdates: { [weak self] in self?.updaterController.checkForUpdates(nil) },
+            onShowLicense: { [weak self] in self?.showLicense() },
             onQuit: { NSApp.terminate(nil) }
         )
         statusItemController = status
@@ -72,6 +91,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startSensing() {
         let coordinator = RunCoordinator()
         coordinator.onNudge = { [weak self] bundleID, style, hotkeyHint, caretBounds in
+            // Typing runs keep recording either way (harmless, and the
+            // stats/replay simulator stay meaningful) — only the nudge
+            // itself, the paid feature, stops once the trial is over.
+            guard LicenseManager.shared.isUsable else {
+                self?.showLicenseWindow(forced: true)
+                return
+            }
             self?.statusItemController?.flashNudgeIndicator()
             self?.nudgePresenter.present(style: style, bundleID: bundleID, hotkeyHint: hotkeyHint, caretBounds: caretBounds)
         }
@@ -121,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func triggerEmergencyPause() {
         TLog.notice(.app, "emergency hotkey triggered — pausing for 1 hour and dismissing any active overlay")
         nudgePresenter.dismissScreenBlock()
-        pause(for: 3600, label: "Pausiert (Notausgang) — 1 Stunde")
+        pause(for: 3600, label: L10n.t(.pauseEmergencyLabel))
     }
 
     /// V7: the shared mechanism behind both the emergency hotkey and the
@@ -148,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var updated = coordinator.currentSettings
         updated.pausedUntil = .distantFuture
         coordinator.currentSettings = updated
-        statusItemController?.showPausedIndicator(label: "Pausiert (bis auf Weiteres)")
+        statusItemController?.showPausedIndicator(label: L10n.t(.pauseIndefiniteLabel))
         emergencyPauseTimer?.invalidate()
         emergencyPauseTimer = nil
         TLog.notice(.app, "paused indefinitely")
@@ -190,14 +216,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// the arithmetic visible rather than asserted.
     private func presentCalibrationSuggestion(_ suggestion: CalibrationPolicy.Suggestion) {
         let alert = NSAlert()
-        alert.messageText = "Deine erste Kalibrierung ist fertig"
-        alert.informativeText = """
-        Basierend auf deinem Tippverhalten der letzten 24 Stunden schlägt TalkRemind die Einstellung "\(presetName(suggestion.preset))" vor.
-
-        Damit hättest du etwa \(String(format: "%.1f", suggestion.result.perDayAverage)) Hinweise pro Tag bekommen.
-        """
-        alert.addButton(withTitle: "Übernehmen")
-        alert.addButton(withTitle: "Bei aktueller Einstellung bleiben")
+        alert.messageText = L10n.t(.calibrationDoneTitle)
+        alert.informativeText = String(format: L10n.t(.calibrationDoneMessageFormat), presetName(suggestion.preset), String(format: "%.1f", suggestion.result.perDayAverage))
+        alert.addButton(withTitle: L10n.t(.calibrationApply))
+        alert.addButton(withTitle: L10n.t(.calibrationKeepCurrent))
         let response = alert.runModal()
         if response == .alertFirstButtonReturn, let coordinator = runCoordinator {
             var updated = coordinator.currentSettings
@@ -215,10 +237,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func presentExemptionSuggestion(_ bundleID: String) {
         guard let coordinator = runCoordinator else { return }
         let alert = NSAlert()
-        alert.messageText = "Hinweise in dieser App scheinen nicht zu helfen"
-        alert.informativeText = "Die letzten 5 Hinweise in \"\(bundleID)\" wurden nicht befolgt. Soll TalkRemind diese App von Hinweisen ausnehmen?"
-        alert.addButton(withTitle: "Ausnehmen")
-        alert.addButton(withTitle: "Weiter versuchen")
+        alert.messageText = L10n.t(.exemptionSuggestionTitle)
+        alert.informativeText = String(format: L10n.t(.exemptionSuggestionMessageFormat), bundleID)
+        alert.addButton(withTitle: L10n.t(.exemptionSuggestionApply))
+        alert.addButton(withTitle: L10n.t(.exemptionSuggestionKeepTrying))
         guard alert.runModal() == .alertFirstButtonReturn else {
             TLog.info(.settings, "exemption suggestion declined", fields: ["bundleID": bundleID])
             return
@@ -231,11 +253,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func presetName(_ preset: SensitivityPreset) -> String {
         switch preset {
-        case .relaxed: return "Entspannt"
-        case .normal: return "Normal"
-        case .vigilant: return "Wachsam"
-        case .strict: return "Streng"
-        case .custom: return "Eigene Einstellung"
+        case .relaxed: return L10n.t(.sensitivityRelaxed)
+        case .normal: return L10n.t(.sensitivityNormal)
+        case .vigilant: return L10n.t(.sensitivityVigilant)
+        case .strict: return L10n.t(.sensitivityStrict)
+        case .custom: return L10n.t(.presetCustom)
         }
     }
 
@@ -252,6 +274,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         }
         settingsWindowController?.show()
+    }
+
+    // MARK: - Licensing
+
+    private func showLicense() {
+        showLicenseWindow(forced: !LicenseManager.shared.isUsable)
+    }
+
+    private func showLicenseWindow(forced: Bool) {
+        licenseGateWindowController?.window?.close()
+        let controller = LicenseGateWindowController(forced: forced)
+        licenseGateWindowController = controller
+        controller.show()
+    }
+
+    private func handleLicenseStateChanged() {
+        guard LicenseManager.shared.isUsable else { return }
+        licenseGateWindowController?.window?.close()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

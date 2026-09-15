@@ -15,14 +15,14 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
     private let targetShareProvider: () -> Double
 
     private let headlineLabel = NSTextField(wrappingLabelWithString: "")
-    private let headlineCaption = NSTextField(labelWithString: "DIESE WOCHE GESPART")
+    private let headlineCaption = NSTextField(labelWithString: L10n.t(.statsSavedThisWeek))
     private let shareLabel = NSTextField(labelWithString: "")
-    private let shareCaption = NSTextField(labelWithString: "Diktat-Anteil heute")
+    private let shareCaption = NSTextField(labelWithString: L10n.t(.statsShareToday))
     private let shareDetail = NSTextField(labelWithString: "")
     private let shareTrack = NSView()
     private let shareFill = NSView()
     private let weekStack = NSStackView()
-    private let streakCaption = NSTextField(labelWithString: "Serie")
+    private let streakCaption = NSTextField(labelWithString: L10n.t(.statsStreak))
     private let streakBadge = NSTextField(labelWithString: "")
 
     private static let contentSize = NSSize(width: 300, height: 360)
@@ -82,7 +82,7 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
 
         y = addDivider(to: container, y: y)
 
-        let weekCaption = NSTextField(labelWithString: "Wochenverlauf")
+        let weekCaption = NSTextField(labelWithString: L10n.t(.statsWeekTrend))
         weekCaption.font = .systemFont(ofSize: 12)
         weekCaption.textColor = .secondaryLabelColor
         weekCaption.frame = NSRect(x: 16, y: y - 16, width: 268, height: 16)
@@ -116,7 +116,7 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
 
         y = addDivider(to: container, y: y)
 
-        let settingsLink = NSButton(title: "Einstellungen", target: self, action: #selector(openSettings))
+        let settingsLink = NSButton(title: L10n.t(.statsSettingsLink), target: self, action: #selector(openSettings))
         settingsLink.isBordered = false
         settingsLink.font = .systemFont(ofSize: 12)
         settingsLink.contentTintColor = .secondaryLabelColor
@@ -150,10 +150,10 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
 
     private func refresh() {
         guard let database else {
-            headlineLabel.stringValue = "Datenbank nicht verfügbar"
+            headlineLabel.stringValue = L10n.t(.statsDatabaseUnavailable)
             headlineLabel.textColor = .secondaryLabelColor
             shareLabel.stringValue = "—"
-            shareDetail.stringValue = "Siehe Diagnose."
+            shareDetail.stringValue = L10n.t(.statsSeeDiagnostics)
             weekStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
             streakBadge.stringValue = ""
             return
@@ -162,14 +162,15 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         // V13: the headline is the week's time savings, once trustworthy.
         if let savedSeconds = database.timeSavedThisWeek(), savedSeconds >= 60 {
             let minutes = Int((savedSeconds / 60).rounded())
-            headlineLabel.stringValue = "\(minutes) Min."
+            headlineLabel.stringValue = String(format: L10n.t(.statsMinutesFormat), minutes)
+            headlineLabel.font = .monospacedSystemFont(ofSize: 30, weight: .semibold)
             headlineLabel.textColor = .labelColor
         } else if database.wordsPerSecond(mode: "typed") == nil || database.wordsPerSecond(mode: "dictated") == nil {
-            headlineLabel.stringValue = "wird noch gemessen"
+            headlineLabel.stringValue = L10n.t(.statsBeingMeasured)
             headlineLabel.font = .systemFont(ofSize: 17, weight: .medium)
             headlineLabel.textColor = .tertiaryLabelColor
         } else {
-            headlineLabel.stringValue = "noch keine nennenswerte Ersparnis"
+            headlineLabel.stringValue = L10n.t(.statsNoNotableSavingYet)
             headlineLabel.font = .systemFont(ofSize: 15, weight: .medium)
             headlineLabel.textColor = .tertiaryLabelColor
         }
@@ -183,14 +184,14 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
             shareLabel.stringValue = "—"
             shareFill.frame = NSRect(x: 0, y: 0, width: 0, height: shareTrack.frame.height)
         }
-        shareDetail.stringValue = "\(totals.dictatedWords) diktiert · \(totals.typedWords) getippt"
+        shareDetail.stringValue = String(format: L10n.t(.statsShareDetailFormat), totals.dictatedWords, totals.typedWords)
 
         let days = database.dailyBreakdown(days: 7)
         weekStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         let calendar = Calendar.current
         let formatter = DateFormatter()
         formatter.dateFormat = "EE"
-        formatter.locale = Locale(identifier: "de_DE")
+        formatter.locale = L10n.current.locale
         let maxWords = max(1, days.map { $0.typedWords + $0.dictatedWords }.max() ?? 1)
         for day in days {
             let column = NSStackView()
@@ -226,7 +227,7 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         }
         _ = calendar
         if streak > 0 {
-            streakBadge.stringValue = "  \(streak) Tage über deinem Ziel  "
+            streakBadge.stringValue = "  \(String(format: L10n.t(.statsStreakBadgeFormat), streak))  "
             streakBadge.isHidden = false
         } else {
             streakBadge.stringValue = ""

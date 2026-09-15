@@ -9,3 +9,5 @@ DerivedData/
 .swiftpm/
 *.xcarchive
 docs/detection-matrix.md.local
+*.dmg
+/dist/
