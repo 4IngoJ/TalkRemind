@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingWindowController: OnboardingWindowController?
     private var emergencyHotkeyMonitor: Any?
     private var emergencyPauseTimer: Timer?
+    private var weeklySummaryScheduler: WeeklySummaryScheduler?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         TLog.info(.app, "TalkRemind launching", fields: ["logFile": TLog.logFileURL.path])
@@ -74,10 +75,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         coordinator.onCalibrationSuggestion = { [weak self] suggestion in
             self?.presentCalibrationSuggestion(suggestion)
         }
+        coordinator.onExemptionSuggestion = { [weak self] bundleID in
+            self?.presentExemptionSuggestion(bundleID)
+        }
         coordinator.start()
         runCoordinator = coordinator
         statsPopoverController = StatsPopoverController(database: coordinator.db)
         installEmergencyHotkey()
+        let scheduler = WeeklySummaryScheduler(database: coordinator.db)
+        scheduler.start()
+        weeklySummaryScheduler = scheduler
         TLog.notice(.app, "sensing pipeline started")
     }
 
@@ -158,6 +165,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             TLog.info(.settings, "calibration suggestion declined")
         }
+    }
+
+    /// F-ADP-3: after 5 consecutive ignored nudges in the same app, offer
+    /// to exempt it — a suggestion, never applied automatically.
+    private func presentExemptionSuggestion(_ bundleID: String) {
+        guard let coordinator = runCoordinator else { return }
+        let alert = NSAlert()
+        alert.messageText = "Hinweise in dieser App scheinen nicht zu helfen"
+        alert.informativeText = "Die letzten 5 Hinweise in \"\(bundleID)\" wurden nicht befolgt. Soll TalkRemind diese App von Hinweisen ausnehmen?"
+        alert.addButton(withTitle: "Ausnehmen")
+        alert.addButton(withTitle: "Weiter versuchen")
+        guard alert.runModal() == .alertFirstButtonReturn else {
+            TLog.info(.settings, "exemption suggestion declined", fields: ["bundleID": bundleID])
+            return
+        }
+        var updated = coordinator.currentSettings
+        updated.exemptBundleIDs.insert(bundleID)
+        coordinator.currentSettings = updated
+        TLog.notice(.settings, "exemption suggestion accepted", fields: ["bundleID": bundleID])
     }
 
     private func presetName(_ preset: SensitivityPreset) -> String {

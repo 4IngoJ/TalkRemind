@@ -16,6 +16,7 @@ enum Preferences {
         static let chosenStyle = "chosenStyle"
         static let firstLaunchDate = "firstLaunchDate"
         static let calibrationSuggestionShown = "calibrationSuggestionShown"
+        static let lastWeeklySummaryAt = "lastWeeklySummaryAt"
     }
 
     static var onboardingCompleted: Bool {
@@ -56,5 +57,17 @@ enum Preferences {
     static var calibrationSuggestionShown: Bool {
         get { defaults.bool(forKey: Keys.calibrationSuggestionShown) }
         set { defaults.set(newValue, forKey: Keys.calibrationSuggestionShown) }
+    }
+
+    /// F-STAT-3: defaults to "now" on first read so the very first summary
+    /// fires 7 days after install, not immediately.
+    static var lastWeeklySummaryAt: Date {
+        get {
+            if let stored = defaults.object(forKey: Keys.lastWeeklySummaryAt) as? Date { return stored }
+            let now = Date()
+            defaults.set(now, forKey: Keys.lastWeeklySummaryAt)
+            return now
+        }
+        set { defaults.set(newValue, forKey: Keys.lastWeeklySummaryAt) }
     }
 }

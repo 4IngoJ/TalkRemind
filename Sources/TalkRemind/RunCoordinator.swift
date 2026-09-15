@@ -32,6 +32,8 @@ final class RunCoordinator {
 
     var onNudge: ((String, NudgeStyle, String, CGRect?) -> Void)?
     var onCalibrationSuggestion: ((CalibrationPolicy.Suggestion) -> Void)?
+    var onExemptionSuggestion: ((String) -> Void)?
+    private var exemptionSuggestionShownFor: Set<String> = []
     var db: TalkRemindDatabase? { database }
     var currentSettings: Settings {
         get { settings }
@@ -155,6 +157,32 @@ final class RunCoordinator {
             logRunOutput(output, bundleID: bundleID)
         }
         checkCalibrationCompletion()
+        resolvePendingNudgeOutcomes()
+    }
+
+    /// F-ADP-4/F-ADP-1/F-ADP-3: a nudge whose 60s follow-up window has
+    /// elapsed without a matching dictation event is "ignored." This is
+    /// the mirror image of the `followed = true` path in
+    /// `handleDictationEvent` — together they resolve every nudge exactly
+    /// once, which is what makes the habituation counters meaningful.
+    private func resolvePendingNudgeOutcomes() {
+        let now = Date()
+        for index in history.recentNudges.indices {
+            guard history.recentNudges[index].followed == nil else { continue }
+            guard now.timeIntervalSince(history.recentNudges[index].at) > 60 else { continue }
+
+            history.recentNudges[index].followed = false
+            AdaptivePolicy.updateHabituation(history: &history, nudgeFollowed: false)
+            TLog.info(.nudge, "nudge marked as ignored", fields: ["bundleID": history.recentNudges[index].bundleID])
+
+            let bundleID = history.recentNudges[index].bundleID
+            let recentForApp = history.recentNudges.filter { $0.bundleID == bundleID && $0.followed != nil }
+            if AdaptivePolicy.shouldSuggestExemption(recentNudgesForApp: recentForApp), !exemptionSuggestionShownFor.contains(bundleID) {
+                exemptionSuggestionShownFor.insert(bundleID)
+                TLog.notice(.settings, "exemption suggested", fields: ["bundleID": bundleID])
+                onExemptionSuggestion?(bundleID)
+            }
+        }
     }
 
     /// F-ONB-4: once the 24h silent window has passed, compute a one-time

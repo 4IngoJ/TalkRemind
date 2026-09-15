@@ -276,6 +276,27 @@ public final class TalkRemindDatabase {
         }
     }
 
+    /// F-STAT-3: same shape as `todaysTotals`, over the last 7 days —
+    /// what the weekly summary notification actually reports.
+    public func weeklyTotals(now: Date = Date(), averageWordLength: Double = 5.7) -> DailyTotals {
+        let weekAgo = now.addingTimeInterval(-7 * 86400).timeIntervalSince1970
+        do {
+            return try dbQueue.read { db in
+                let typedChars = try Int.fetchOne(db, sql:
+                    "SELECT COALESCE(SUM(chars), 0) FROM typing_runs WHERE started_at >= ? AND after_paste = 0",
+                    arguments: [weekAgo]) ?? 0
+                let dictatedWords = try Int.fetchOne(db, sql:
+                    "SELECT COALESCE(SUM(words), 0) FROM dictation_events WHERE at >= ?",
+                    arguments: [weekAgo]) ?? 0
+                let typedWords = Int(Double(typedChars) / averageWordLength)
+                return DailyTotals(typedWords: typedWords, dictatedWords: dictatedWords)
+            }
+        } catch {
+            TLog.error(.stats, "failed to read weekly totals", fields: ["error": String(describing: error)])
+            return DailyTotals(typedWords: 0, dictatedWords: 0)
+        }
+    }
+
     /// F-SET-3: fetch the last N days of raw typing_runs rows for the
     /// Rückspiel-Simulator to replay through TriggerEvaluator unchanged.
     public func recentTypingRuns(days: Int = 7, now: Date = Date()) -> [TypingRun] {
