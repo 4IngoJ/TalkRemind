@@ -4,6 +4,38 @@ Wird bei jedem nennenswerten Schritt aktualisiert. Neuester Eintrag oben.
 
 ---
 
+## 2026-09-15 (siebte Runde) — Lizenzierung, Auto-Updates, Lokalisierung, erste Veröffentlichung
+
+Drei der vier zuletzt offenen Punkte hat der Nutzer explizit gestrichen: Tages-Anschlagsbudget (V18), Kalender-Erkennung (V16) und Team-Auswertung (V20) werden nicht gebaut. Stattdessen kam ein neuer, größerer Auftrag: Lizenzierung und Auto-Update-Logik nach dem Muster von [sideschedule](https://github.com/4IngoJ/sideschedule)/[sideschedule-releases](https://github.com/4IngoJ/sideschedule-releases), plus Mehrsprachigkeit — und am Ende eine erste installierbare, signierte Veröffentlichung.
+
+### Lizenzierung (Lemon Squeezy)
+
+`LicenseManager.swift` ist die Logik von Sideschedules gleichnamiger Klasse, portiert auf reines AppKit statt SwiftUI/Combine (TalkRemind verwendet nirgends SwiftUI): 14-tägige Testphase, Lizenzschlüssel-Aktivierung über Lemon Squeezys gehostete License-API, Schlüssel im Schlüsselbund statt UserDefaults (übersteht eine Deinstallation), Hintergrundprüfung eines ungültigen Schlüssels, die ihn nie löscht — ein Netzwerkfehler darf niemals einen zahlenden Kunden aussperren, genau die Lehre, die im Sideschedule-Code dokumentiert ist.
+
+`LicenseSectionView` (eine wiederverwendbare AppKit-Ansicht) taucht an zwei Stellen auf: als neue Kategorie "Lizenz" im Einstellungsfenster, und in einem eigenen `LicenseGateWindowController` — blockierend nach Ablauf der Testphase, informativ auf Abruf über den neuen Menüpunkt "Lizenz…". Nudges stoppen nach Testphasenende; die Tipplauf-Aufzeichnung läuft bewusst weiter, damit Statistik und Rückspiel-Simulator aussagekräftig bleiben.
+
+Das Lemon-Squeezy-Produkt (Variante 2129273, Preis 4,99 €) hat der Nutzer selbst im bestehenden 4IngoJ-Store angelegt — die Lemon-Squeezy-API selbst kann kein Produkt erstellen. Der Checkout-Link ist aktuell noch der Testmodus-Link.
+
+### Auto-Updates (Sparkle)
+
+Ein eigenes EdDSA-Schlüsselpaar (Schlüsselbund-Account "talkremind", getrennt von Sideschedules Schlüssel) wurde erzeugt. `SPUStandardUpdaterController` sitzt in `AppDelegate`, ein neuer Menüpunkt "Nach Updates suchen…" ruft ihn auf. `SUFeedURL` zeigt auf ein neues öffentliches Repository, **4IngoJ/TalkRemind-releases** — TalkRemind selbst bleibt privat, genau wie bei sideschedule/sideschedule-releases: Quelltext und Vertriebskanal sind getrennt.
+
+**Ein echter Fehler dabei gefunden:** `build-app.sh` legt die von Swift Package Manager erzeugte Ressourcen-Bundle für Debug-Builds bewusst im Wurzelverzeichnis der `.app` ab (das braucht der `swift run`-Pfad). `codesign` verweigert aber mit "unsealed contents present in the bundle root" jede Signatur, solange dort etwas außerhalb von `Contents/` liegt. Der von `xcodebuild` erzeugte Ressourcen-Zugriffscode für Release-Builds sucht ohnehin zuerst in `Contents/Resources` — dorthin verschoben für alles außer Debug, beide Fälle durch Lesen der tatsächlich generierten `resource_bundle_accessor.swift` bestätigt, nicht angenommen.
+
+### Lokalisierung (6 Sprachen)
+
+`Localization.swift` folgt demselben handgeschriebenen Tabellenmuster wie Sideschedule (kein `NSLocalizedString`/`.strings` — ein Swift-Package-Executable ohne Xcode-App-Target, und die Sprachumschaltung soll unabhängig von der Systemsprache funktionieren, was der Standardmechanismus ohne Zusatzaufwand nicht leistet). Deutsch, Englisch, Französisch, Spanisch, Italienisch, Portugiesisch — Systemsprache ist die Vorgabe, änderbar über eine neue Sprachauswahl im Einstellungsfenster (Allgemein). Jede Oberfläche ist umgestellt: Hinweistexte (alle zwölf rotierenden Varianten), Menü, Einstellungen, Onboarding, Statistik-Popover, Diagnose, die neue Lizenz-Oberfläche, die wöchentliche Zusammenfassungs-Benachrichtigung.
+
+### Erste Veröffentlichung
+
+Gebaut, signiert (Developer-ID-Zertifikat, bereits vorhanden von Sideschedule — dasselbe Zertifikat gilt für jede App desselben Entwicklerkontos), notarisiert und veröffentlicht: **[TalkRemind 0.1.0](https://github.com/4IngoJ/TalkRemind-releases/releases/tag/v0.1.0)** — DMG, Sparkle-Update-Zip und `appcast.xml`. Beide Download-URLs, die die App selbst anspricht (`SUFeedURL` und der Cask-Downloadpfad), wurden live gegen die veröffentlichte Version geprüft und lösen korrekt auf.
+
+**Nicht selbst live geprüft:** Das fertige, signierte `.app`-Bundle ließ sich in dieser Sitzung nicht direkt starten — eine Sandbox-Einschränkung dieser Umgebung gegenüber dem Ausführen beliebiger GUI-Programme, kein Befund am Code selbst. Zur Absicherung lief dieselbe Lizenz-/Sparkle-/Lokalisierungs-Logik unverändert über `swift run` (dort uneingeschränkt erlaubt) sauber durch: korrekter Testphasen-Status, kein Absturz, reale Diktat-Erkennung während des Laufs beobachtet. Der entscheidende Test — Doppelklick auf die heruntergeladene DMG, Installation, erster Start — liegt beim Nutzer; siehe die mitgelieferte Testfallliste.
+
+**97 Tests grün**, unverändert gegenüber der letzten Runde (diese Arbeit betraf ausschließlich den App-Layer, nicht TalkRemindCore).
+
+---
+
 ## 2026-09-15 (sechste Runde) — Design-Import umgesetzt: alle sechs Oberflächen
 
 Der zuvor blockierte Design-Import (`/design-login`, siehe letzter Eintrag) war inzwischen erledigt; dieser Durchlauf hat das importierte Claude-Design-Projekt (`claude.ai/design/p/f8ac4890-006c-41f5-984c-fa882739efed`, lokal unter [docs/design-import/](design-import/) gesichert) vollständig in AppKit-Code übersetzt, in der im Briefing vorgegebenen Reihenfolge:
