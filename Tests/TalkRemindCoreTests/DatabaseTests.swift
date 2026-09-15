@@ -63,6 +63,32 @@ final class DatabaseTests: XCTestCase {
         XCTAssertNil(totals.dictationShare)
     }
 
+    func testDailyBreakdownBucketsByCalendarDay() throws {
+        let db = try makeInMemoryDB()
+        let now = Date()
+        let today = Calendar.current.startOfDay(for: now)
+        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!.addingTimeInterval(3600)
+
+        db.recordTypingRun(TypingRun(bundleID: "com.example.App", startedAt: today.addingTimeInterval(3600), lastCharAt: today.addingTimeInterval(3600), charCount: 57), nudged: false)
+        db.recordDictationEvent(DictationEvent(at: yesterday, targetBundleID: "com.example.App", sourceApp: "com.example.Dictation", estimatedWords: 20, tier: .tier1CharCountJump, confidence: 0.9))
+
+        let breakdown = db.dailyBreakdown(days: 7, now: now)
+        XCTAssertEqual(breakdown.count, 7)
+        XCTAssertEqual(breakdown.last?.typedWords, 10) // 57 chars / 5.7
+        XCTAssertEqual(breakdown.last?.dictatedWords, 0)
+        XCTAssertEqual(breakdown[breakdown.count - 2].dictatedWords, 20)
+    }
+
+    func testDailyBreakdownExcludesRowsOutsideWindow() throws {
+        let db = try makeInMemoryDB()
+        let now = Date()
+        let longAgo = now.addingTimeInterval(-30 * 86400)
+        db.recordTypingRun(TypingRun(bundleID: "com.example.App", startedAt: longAgo, lastCharAt: longAgo, charCount: 570), nudged: false)
+
+        let breakdown = db.dailyBreakdown(days: 7, now: now)
+        XCTAssertEqual(breakdown.reduce(0) { $0 + $1.typedWords }, 0)
+    }
+
     func testRecordNudgeWithSuppressionReason() throws {
         let db = try makeInMemoryDB()
         let record = NudgeRecord(at: Date(), bundleID: "com.example.App", style: .notable)

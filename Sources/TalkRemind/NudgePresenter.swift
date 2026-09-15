@@ -66,7 +66,7 @@ final class NudgePresenter {
         let originY = screen.frame.maxY - 60
 
         let panel = makeBasePanel(frame: NSRect(x: originX, y: originY, width: panelWidth, height: panelHeight))
-        let container = hudContainer(size: panel.frame.size, text: "🎙️ \(hints.randomElement() ?? hints[0]) — \(hotkeyHint)")
+        let container = hudContainer(size: panel.frame.size, text: hints.randomElement() ?? hints[0], hotkeyHint: hotkeyHint, showEscHint: true)
         panel.contentView = container
         panel.orderFrontRegardless()
         activePanel = panel
@@ -113,7 +113,7 @@ final class NudgePresenter {
         let originY = appKitY
 
         let panel = makeBasePanel(frame: NSRect(x: originX, y: originY, width: panelWidth, height: panelHeight))
-        let container = hudContainer(size: panel.frame.size, text: "🎙️ \(hotkeyHint)", fontSize: 11, cornerRadius: 6)
+        let container = hudContainer(size: panel.frame.size, text: nil, hotkeyHint: hotkeyHint, fontSize: 11, cornerRadius: 6, showEscHint: true)
         panel.contentView = container
         panel.orderFrontRegardless()
         activePanel = panel
@@ -236,8 +236,8 @@ final class NudgePresenter {
             panel.setFrame(screen.frame, display: true)
 
             let container = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
-            let label = NSTextField(labelWithString: "🎙️ \(hotkeyHint)")
-            label.font = .systemFont(ofSize: 28, weight: .semibold)
+            let label = NSTextField(labelWithString: hotkeyHint)
+            label.font = .systemFont(ofSize: 26, weight: .semibold)
             label.textColor = .white
             label.alignment = .center
             label.sizeToFit()
@@ -318,7 +318,10 @@ final class NudgePresenter {
         return panel
     }
 
-    private func hudContainer(size: NSSize, text: String, fontSize: CGFloat = 13, cornerRadius: CGFloat = 12) -> NSView {
+    /// Composes the HUD/textfield nudge as icon + text + hotkey badge,
+    /// mirroring the redesign's separate `Icon`/label/`Badge` layout
+    /// instead of one emoji-prefixed string (docs/design-brief.md §3.1).
+    private func hudContainer(size: NSSize, text: String?, hotkeyHint: String, fontSize: CGFloat = 13, cornerRadius: CGFloat = 12, showEscHint: Bool = false) -> NSView {
         let container = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
         container.material = .hudWindow
         container.state = .active
@@ -326,13 +329,60 @@ final class NudgePresenter {
         container.layer?.cornerRadius = cornerRadius
         container.layer?.masksToBounds = true
 
-        let label = NSTextField(labelWithString: text)
-        label.font = .systemFont(ofSize: fontSize, weight: .medium)
-        label.textColor = .labelColor
-        label.alignment = .center
-        label.frame = NSRect(x: 8, y: 0, width: size.width - 16, height: size.height)
-        container.addSubview(label)
+        let iconSize: CGFloat = fontSize + 3
+        let icon = NSImageView(frame: NSRect(x: 10, y: (size.height - iconSize) / 2, width: iconSize, height: iconSize))
+        icon.image = NSImage(systemSymbolName: "mic", accessibilityDescription: nil)
+        icon.contentTintColor = .tertiaryLabelColor
+        icon.imageScaling = .scaleProportionallyDown
+        container.addSubview(icon)
+
+        let badge = badgeLabel(hotkeyHint, fontSize: max(9, fontSize - 2))
+        badge.sizeToFit()
+        badge.frame = badge.frame.insetBy(dx: -5, dy: -3)
+        var badgeFrame = badge.frame
+        badgeFrame.origin.x = size.width - badgeFrame.width - 10
+        badgeFrame.origin.y = (size.height - badgeFrame.height) / 2
+        badge.frame = badgeFrame
+        container.addSubview(badge)
+
+        if let text {
+            let labelX = icon.frame.maxX + 6
+            let labelWidth = badgeFrame.minX - labelX - 6
+            let label = NSTextField(labelWithString: text)
+            label.font = .systemFont(ofSize: fontSize, weight: .medium)
+            label.textColor = .labelColor
+            label.lineBreakMode = .byTruncatingTail
+            label.frame = NSRect(x: labelX, y: 0, width: max(0, labelWidth), height: size.height)
+            container.addSubview(label)
+        } else {
+            // Textfield style has no separate hint string — the hotkey badge is the whole message.
+            var f = badge.frame
+            f.origin.x = icon.frame.maxX + 6
+            badge.frame = f
+        }
+
+        if showEscHint {
+            let esc = NSTextField(labelWithString: "esc")
+            esc.font = .monospacedSystemFont(ofSize: 9, weight: .regular)
+            esc.textColor = .quaternaryLabelColor
+            esc.sizeToFit()
+            esc.frame = NSRect(x: size.width - esc.frame.width - 10, y: 3, width: esc.frame.width, height: esc.frame.height)
+            container.addSubview(esc)
+        }
+
         return container
+    }
+
+    private func badgeLabel(_ text: String, fontSize: CGFloat) -> NSTextField {
+        let label = NSTextField(labelWithString: text)
+        label.font = .monospacedSystemFont(ofSize: fontSize, weight: .medium)
+        label.textColor = .secondaryLabelColor
+        label.wantsLayer = true
+        label.layer?.backgroundColor = DesignTokens.surfaceSunken.cgColor
+        label.layer?.cornerRadius = 4
+        label.layer?.masksToBounds = true
+        label.alignment = .center
+        return label
     }
 }
 

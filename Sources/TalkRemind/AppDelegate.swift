@@ -90,7 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         coordinator.start()
         runCoordinator = coordinator
-        statsPopoverController = StatsPopoverController(database: coordinator.db)
+        statsPopoverController = StatsPopoverController(
+            database: coordinator.db,
+            onShowSettings: { [weak self] in self?.showSettings() },
+            targetShareProvider: { [weak coordinator] in coordinator?.currentSettings.targetDictationShare ?? 0.3 }
+        )
         installEmergencyHotkey()
         let scheduler = WeeklySummaryScheduler(database: coordinator.db)
         scheduler.start()

@@ -346,6 +346,47 @@ public final class TalkRemindDatabase {
         }
     }
 
+    public struct DayTotals {
+        public let date: Date
+        public let typedWords: Int
+        public let dictatedWords: Int
+        public var dictationShare: Double? {
+            let total = typedWords + dictatedWords
+            guard total > 0 else { return nil }
+            return Double(dictatedWords) / Double(total)
+        }
+    }
+
+    /// Stats-popover week bar chart + streak: one `DayTotals` per calendar
+    /// day, oldest first, `days` entries ending today. Reuses the same
+    /// typed/dictated accounting as `todaysTotals`/`weeklyTotals`, just
+    /// bucketed per day instead of summed over the whole window.
+    public func dailyBreakdown(days: Int = 7, now: Date = Date(), averageWordLength: Double = 5.7) -> [DayTotals] {
+        let calendar = Calendar.current
+        let todayStart = calendar.startOfDay(for: now)
+        do {
+            return try dbQueue.read { db in
+                var result: [DayTotals] = []
+                for offset in stride(from: days - 1, through: 0, by: -1) {
+                    guard let dayStart = calendar.date(byAdding: .day, value: -offset, to: todayStart) else { continue }
+                    let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86400)
+                    let typedChars = try Int.fetchOne(db, sql:
+                        "SELECT COALESCE(SUM(chars), 0) FROM typing_runs WHERE started_at >= ? AND started_at < ? AND after_paste = 0",
+                        arguments: [dayStart.timeIntervalSince1970, dayEnd.timeIntervalSince1970]) ?? 0
+                    let dictatedWords = try Int.fetchOne(db, sql:
+                        "SELECT COALESCE(SUM(words), 0) FROM dictation_events WHERE at >= ? AND at < ?",
+                        arguments: [dayStart.timeIntervalSince1970, dayEnd.timeIntervalSince1970]) ?? 0
+                    let typedWords = Int(Double(typedChars) / averageWordLength)
+                    result.append(DayTotals(date: dayStart, typedWords: typedWords, dictatedWords: dictatedWords))
+                }
+                return result
+            }
+        } catch {
+            TLog.error(.stats, "failed to read daily breakdown", fields: ["error": String(describing: error)])
+            return []
+        }
+    }
+
     /// F-SET-3: fetch the last N days of raw typing_runs rows for the
     /// Rückspiel-Simulator to replay through TriggerEvaluator unchanged.
     public func recentTypingRuns(days: Int = 7, now: Date = Date()) -> [TypingRun] {

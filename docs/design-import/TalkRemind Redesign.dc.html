@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+
+<helmet>
+  <link rel="stylesheet" href="_ds/didact-design-system-dab4274f-1e5a-4248-b96c-98bb841d19a2/tokens/fonts.css">
+  <link rel="stylesheet" href="_ds/didact-design-system-dab4274f-1e5a-4248-b96c-98bb841d19a2/tokens/colors.css">
+  <link rel="stylesheet" href="_ds/didact-design-system-dab4274f-1e5a-4248-b96c-98bb841d19a2/tokens/typography.css">
+  <link rel="stylesheet" href="_ds/didact-design-system-dab4274f-1e5a-4248-b96c-98bb841d19a2/tokens/spacing.css">
+  <link rel="stylesheet" href="_ds/didact-design-system-dab4274f-1e5a-4248-b96c-98bb841d19a2/tokens/elevation.css">
+  <link rel="stylesheet" href="_ds/didact-design-system-dab4274f-1e5a-4248-b96c-98bb841d19a2/tokens/motion.css">
+  <link rel="stylesheet" href="_ds/didact-design-system-dab4274f-1e5a-4248-b96c-98bb841d19a2/styles.css">
+  <script src="_ds/didact-design-system-dab4274f-1e5a-4248-b96c-98bb841d19a2/_ds_bundle.js"></script>
+  <style>
+    body { margin: 0; }
+    a { color: var(--accent-ink); }
+    a:hover { color: var(--accent-press); }
+    @keyframes tr-blink { 0%, 45% { opacity: 1; } 50%, 95% { opacity: 0; } 100% { opacity: 1; } }
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+    ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 5px; }
+  </style>
+</helmet>
+
+<div data-theme="{{ theme }}" style="min-height: 100vh; display: flex; flex-direction: column; background: var(--surface-page); color: var(--text-primary); font-family: var(--font-ui); font-size: var(--text-base); transition: background-color var(--duration-base) var(--ease-standard);">
+
+  <header style="position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: var(--space-4); height: 56px; padding: 0 var(--space-6); border-bottom: 1px solid var(--border-subtle); background: var(--surface-card); flex-wrap: wrap;">
+    <span style="font: var(--weight-semibold) var(--text-base)/1 var(--font-brand); letter-spacing: var(--tracking-wordmark-small); color: var(--text-primary);">didact</span>
+    <span style="width: 1px; height: 20px; background: var(--border-subtle); flex: 0 0 auto;"></span>
+    <span style="font: var(--weight-medium) var(--text-sm)/1 var(--font-ui); color: var(--text-secondary); white-space: nowrap;">TalkRemind — Redesign</span>
+    <div style="margin-left: var(--space-4); overflow-x: auto;">
+      <x-import component-from-global-scope="DidactDesignSystem_dab427.Tabs" hint-size="auto,34px" items="{{ screenTabs }}" value="{{ screen }}" onChange="{{ setScreen }}"></x-import>
+    </div>
+    <div style="margin-left: auto; display: flex; align-items: center; gap: var(--space-3); flex: 0 0 auto;">
+      <x-import component-from-global-scope="DidactDesignSystem_dab427.Switch" hint-size="90,22" label="Dunkel" checked="{{ isDark }}" onChange="{{ toggleTheme }}"></x-import>
+    </div>
+  </header>
+
+  <main style="flex: 1; display: flex; justify-content: center; padding: var(--space-10) var(--space-6) var(--space-16);">
+    <div style="width: 100%; max-width: 980px; display: flex; flex-direction: column; gap: var(--space-12);">
+
+      <sc-if value="{{ showNudge }}" hint-placeholder-val="{{ true }}">
+      <section data-screen-label="Hinweis" style="display: flex; flex-direction: column; gap: var(--space-6);">
+        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-5); flex-wrap: wrap;">
+          <div>
+            <h1 style="margin: 0; font: var(--type-title-1); letter-spacing: var(--tracking-title); color: var(--text-primary);">Der Hinweis</h1>
+            <p style="margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--text-secondary); max-width: 58ch;">Vier Stufen der Aufdringlichkeit. Ein falscher Hinweis ist schlimmer als kein Hinweis — jede Stufe bleibt ruhig, randlos und nimmt nie den Tastaturfokus.</p>
+          </div>
+          <x-import component-from-global-scope="DidactDesignSystem_dab427.Tabs" hint-size="auto,28px" variant="segmented" items="{{ textModeTabs }}" value="{{ nudgeTextMode }}" onChange="{{ setNudgeTextMode }}"></x-import>
+        </div>
+
+        <x-import component-from-global-scope="DidactDesignSystem_dab427.Tabs" hint-size="auto,34px" items="{{ nudgeStyleTabs }}" value="{{ nudgeStyle }}" onChange="{{ setNudgeStyle }}"></x-import>
+        <p style="margin: 0; font: var(--type-body-sm); color: var(--text-secondary); max-width: 66ch;">{{ nudgeStyleDescription }}</p>
+
+        <sc-if value="{{ isDezent }}" hint-placeholder-val="{{ false }}">
+        <div style="border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-sunken);">
+          <div style="display: flex; align-items: center; gap: var(--space-2); height: 28px; padding: 0 var(--space-3); background: var(--surface-card); border-bottom: 1px solid var(--border-subtle);">
+            <span style="font: var(--type-numeric); font-size: 11px; color: var(--text-tertiary);">Mo 15. Sep</span>
+            <div style="margin-left: auto; display: flex; align-items: center; gap: var(--space-3);">
+              <span style="width: 14px; height: 14px; border-radius: 50%; background: var(--border-strong);"></span>
+              <span style="width: 14px; height: 14px; border-radius: 50%; background: var(--border-strong);"></span>
+              <span style="position: relative; width: 18px; height: 18px; border-radius: 50%; background: conic-gradient(var(--accent) 63deg, var(--border-strong) 0deg); display: flex; align-items: center; justify-content: center;">
+                <span style="width: 13px; height: 13px; border-radius: 50%; background: var(--surface-card); display: flex; align-items: center; justify-content: center;">
+                  <x-import component-from-global-scope="DidactDesignSystem_dab427.Icon" hint-size="10,10" name="mic" size="{{ 10 }}"></x-import>
+                </span>
+              </span>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; justify-content: center; gap: var(--space-10); padding: var(--space-10) var(--space-6);">
+            <div style="display: flex; flex-direction: column; align-items: center; gap: var(--space-2);">
+              <span style="position: relative; width: 34px; height: 34px; border-radius: 50%; background: conic-gradient(var(--accent) 63deg, var(--border-strong) 0deg); display: flex; align-items: center; justify-content: center;">
+                <span style="width: 26px; height: 26px; border-radius: 50%; background: var(--surface-card); display: flex; align-items: center; justify-content: center; color: var(--text-secondary);">
+                  <x-import component-from-global-scope="DidactDesignSystem_dab427.Icon" hint-size="16,16" name="mic" size="{{ 16 }}"></x-import>
+                </span>
+              </span>
+              <span style="font: var(--type-caption); color: var(--text-tertiary);">ruhig</span>
+            </div>
+            <div style="display: flex; flex-direction: column; align-items: center; gap: var(--space-2);">
+              <span style="position: relative; width: 34px; height: 34px; border-radius: 50%; background: conic-gradient(var(--accent) 63deg, var(--border-strong) 0deg); display: flex; align-items: center; justify-content: center;">
+                <span style="width: 26px; height: 26px; border-radius: 50%; background: var(--surface-card); display: flex; align-items: center; justify-content: center; color: var(--accent-ink);">
+                  <x-import component-from-global-scope="DidactDesignSystem_dab427.Icon" hint-size="16,16" name="mic" size="{{ 16 }}"></x-import>
+                </span>
+              </span>
+              <span style="font: var(--type-caption); color: var(--text-tertiary);">Hinweis aktiv (4 s)</span>
+            </div>
+          </div>
+          <div style="padding: 0 var(--space-6) var(--space-6); text-align: center;">
+            <p style="margin: 0; font: var(--type-caption); color: var(--text-tertiary); max-width: 48ch; margin-inline: auto;">Der Ring füllt sich nach dem Diktat-Anteil des Tages — ohne Zahl, ohne Klick, nur ein peripherer Eindruck.</p>
+          </div>
+        </div>
+        </sc-if>
+
+        <sc-if value="{{ isNotable }}" hint-placeholder-val="{{ false }}">
+        <div style="border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-sunken); display: flex; align-items: center; justify-content: center; padding: var(--space-16) var(--space-6);">
+          <div style="position: relative; width: 340px; max-width: 100%; height: 56px; border-radius: var(--radius-lg); background: color-mix(in oklch, var(--surface-card) 82%, transparent); backdrop-filter: blur(18px); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-popover); display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-4);">
+            <x-import component-from-global-scope="DidactDesignSystem_dab427.Icon" hint-size="16,16" name="mic" size="{{ 16 }}" style="{{ iconTertiaryStyle }}"></x-import>
+            <span style="flex: 1; min-width: 0; font: var(--weight-medium) var(--text-sm)/1.2 var(--font-ui); color: var(--text-primary);">{{ currentHint }}</span>
+            <x-import component-from-global-scope="DidactDesignSystem_dab427.Badge" hint-size="auto,20px" mono="{{ true }}">{{ hotkeyHint }}</x-import>
+            <span style="position: absolute; bottom: 4px; right: 10px; font: var(--type-label); font-size: 9px; letter-spacing: var(--tracking-label); color: var(--text-disabled);">esc</span>
+          </div>
+        </div>
+        </sc-if>
+
+        <sc-if value="{{ isTextfield }}" hint-placeholder-val="{{ false }}">
+        <div style="border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); overflow: hidden; background: var(--surface-sunken); display: flex; align-items: center; justify-content: center; padding: var(--space-16) var(--space-6);">
+          <div style="width: 420px; max-width: 100%; background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: var(--space-5); box-shadow: var(--shadow-raised);">
+            <p style="margin: 0 0 var(--space-2); font: var(--type-body-sm); color: var(--text-primary);">Anbei die Zusammenfassung für den Kunden<span style="display: inline-block; width: 1.5px; height: 14px; background: var(--ink-1); margin-left: 2px; vertical-align: -2px; animation: {{ caretAnimation }};"></span></p>
+            <div style="position: relative; width: 260px; height: 28px; border-radius: var(--radius-md); background: color-mix(in oklch, var(--surface-card) 82%, transparent); backdrop-filter: blur(18px); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-popover); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-3); margin-top: var(--space-2);">
+              <x-import component-from-global-scope="DidactDesignSystem_dab427.Icon" hint-size="13,13" name="mic" size="{{ 13 }}" style="{{ iconTertiaryStyle }}"></x-import>
+              <span style="flex: 1; min-width: 0; font: var(--weight-medium) var(--text-xs)/1.2 var(--font-ui); color: var(--text-primary);">{{ hotkeyHint }}</span>
+              <span style="font: var(--type-label); font-size: 9px; color: var(--text-disabled);">esc</span>
+            </div>
+          </div>
+        </div>
+        </sc-if>
+
+        <sc-if value="{{ isScreenBlock }}" hint-placeholder-val="{{ false }}">
+        <div style="border-radius: var(--radius-lg); overflow: hidden;">
+          <div style="height: 300px; background: rgba(0,0,0,0.55); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4);">
+            <span style="font: var(--weight-semibold) 26px/1 var(--font-ui); color: white;">{{ hotkeyHint }}</span>
+            <span style="font: var(--type-body-sm); color: rgba(255,255,255,0.7);">Klicken oder Esc zum Schließen — löst sich in 10s von selbst auf</span>
+          </div>
+        </div>
+        </sc-if>
+      </section>
+      </sc-if>
+
+      <sc-if value="{{ showStats }}" hint-placeholder-val="{{ false }}">
+      <section data-screen-label="Statistik" style="display: flex; flex-direction: column; gap: var(--space-6);">
+        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-5); flex-wrap: wrap;">
+          <div>
+            <h1 style="margin: 0; font: var(--type-title-1); letter-spacing: var(--tracking-title); color: var(--text-primary);">Das Statistik-Popover</h1>
+            <p style="margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--text-secondary); max-width: 58ch;">Am häufigsten geöffnet, in unter einer Sekunde erfassbar. Wer öffnet, will eine Zahl sehen — kein Dashboard.</p>
+          </div>
+          <x-import component-from-global-scope="DidactDesignSystem_dab427.Tabs" hint-size="auto,28px" variant="segmented" items="{{ dataStateTabs }}" value="{{ statsDataState }}" onChange="{{ setStatsDataState }}"></x-import>
+        </div>
+
+        <div style="display: flex; justify-content: center; padding: var(--space-10); background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);">
+          <div style="width: 300px; background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); box-shadow: var(--shadow-popover); padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4);">
+
+            <sc-if value="{{ statsHasData }}" hint-placeholder-val="{{ true }}">
+            <div>
+              <span style="display: block; font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-tertiary);">Diese woche gespart</span>
+              <span style="display: block; font: var(--weight-semibold) 40px/1 var(--font-mono); color: var(--text-primary); margin-top: 4px;">34 Min.</span>
+            </div>
+            </sc-if>
+            <sc-if value="{{ statsNoData }}" hint-placeholder-val="{{ false }}">
+            <div>
+              <span style="display: block; font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-tertiary);">Diese woche gespart</span>
+              <span style="display: block; font: var(--weight-medium) var(--text-md)/1.3 var(--font-ui); color: var(--text-tertiary); margin-top: 6px;">wird noch gemessen</span>
+            </div>
+            </sc-if>
+
+            <div style="height: 1px; background: var(--border-subtle);"></div>
+
+            <div style="display: flex; align-items: baseline; justify-content: space-between;">
+              <span style="font: var(--type-body-sm); color: var(--text-secondary);">Diktat-Anteil heute</span>
+              <span style="font: var(--weight-semibold) var(--text-md)/1 var(--font-mono); color: var(--text-primary);">38%</span>
+            </div>
+            <div style="height: 6px; border-radius: var(--radius-full); background: var(--surface-sunken); overflow: hidden;">
+              <div style="width: 38%; height: 100%; background: var(--accent);"></div>
+            </div>
+            <span style="font: var(--type-caption); color: var(--text-tertiary);">96 diktiert · 156 getippt</span>
+
+            <div style="height: 1px; background: var(--border-subtle);"></div>
+
+            <div>
+              <span style="display: block; font: var(--type-body-sm); color: var(--text-secondary); margin-bottom: var(--space-2);">Wochenverlauf</span>
+              <div style="display: flex; align-items: flex-end; gap: 5px; height: 40px;">
+                <sc-for list="{{ weekBars }}" as="bar" hint-placeholder-count="7">
+                  <div style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px;">
+                    <div style="width: 100%; border-radius: 2px; background: var(--border-strong); height: {{ bar.h }};"></div>
+                    <span style="font: var(--type-caption); font-size: 9px; color: var(--text-disabled);">{{ bar.d }}</span>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+
+            <div style="height: 1px; background: var(--border-subtle);"></div>
+
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+              <span style="font: var(--type-body-sm); color: var(--text-secondary);">Serie</span>
+              <x-import component-from-global-scope="DidactDesignSystem_dab427.Badge" hint-size="auto,20px" tone="accent">4 Tage über deinem Ziel</x-import>
+            </div>
+
+            <div style="display: flex; gap: var(--space-4); padding-top: var(--space-1);">
+              <a href="#" style="font: var(--type-body-sm); text-decoration: none;">Einstellungen</a>
+              <a href="#" style="font: var(--type-body-sm); text-decoration: none;">Wochenrückblick</a>
+            </div>
+          </div>
+        </div>
+      </section>
+      </sc-if>
+
+      <sc-if value="{{ showSettings }}" hint-placeholder-val="{{ false }}">
+      <section data-screen-label="Einstellungen" style="display: flex; flex-direction: column; gap: var(--space-6);">
+        <div>
+          <h1 style="margin: 0; font: var(--type-title-1); letter-spacing: var(--tracking-title); color: var(--text-primary);">Das Einstellungsfenster</h1>
+          <p style="margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--text-secondary); max-width: 62ch;">Sieben Inhaltsbereiche, in sechs Kategorien einer Seitenleiste — statt eines langen gestapelten Formulars.</p>
+        </div>
+
+        <div style="display: flex; min-height: 560px; border: 1px solid var(--border-strong); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-dialog); background: var(--surface-card);">
+          <aside style="width: 210px; flex: 0 0 auto; background: var(--surface-sunken); border-right: 1px solid var(--border-subtle); padding: var(--space-3); display: flex; flex-direction: column; gap: 2px;">
+            <sc-for list="{{ settingsCategories }}" as="cat" hint-placeholder-count="6">
+              <button type="button" onClick="{{ cat.onSelect }}" style="{{ cat.buttonStyle }}">
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Icon" hint-size="15,15" name="{{ cat.icon }}" size="{{ 15 }}"></x-import>
+                <span>{{ cat.label }}</span>
+              </button>
+            </sc-for>
+          </aside>
+
+          <div style="flex: 1; min-width: 0; padding: var(--space-6); overflow: auto; display: flex; flex-direction: column; gap: var(--space-5);">
+
+            <sc-if value="{{ isCatSensitivity }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-direction: column; gap: var(--space-5);">
+              <h2 style="margin: 0; font: var(--type-title-3);">Empfindlichkeit</h2>
+              <div>
+                <input type="range" min="0" max="3" step="1" value="{{ sensitivityIdx }}" onInput="{{ onSensitivityInput }}" style="width: 100%; accent-color: var(--accent);" />
+                <div style="display: flex; justify-content: space-between; margin-top: var(--space-1);">
+                  <sc-for list="{{ sensitivityLevels }}" as="lvl" hint-placeholder-count="4">
+                    <span style="font: var(--type-caption); color: {{ lvl.color }};">{{ lvl.name }}</span>
+                  </sc-for>
+                </div>
+                <p style="margin: var(--space-2) 0 0; font: var(--type-caption); color: var(--text-tertiary);">{{ activeLevelDesc }}</p>
+              </div>
+
+              <x-import component-from-global-scope="DidactDesignSystem_dab427.Card" hint-size="auto,auto" variant="sunken" title="Rückspiel-Simulator">
+                <p style="margin: 0; font: var(--type-body-sm); color: var(--text-primary);">Mit dieser Einstellung hättest du in den letzten 7 Tagen <strong style="font: var(--weight-semibold) var(--text-md)/1 var(--font-mono);">{{ activeReplay.total }}</strong> Hinweise bekommen, Ø <span style="font: var(--type-numeric);">{{ activeReplay.perDay }}</span> pro Tag.</p>
+                <p style="margin: var(--space-1) 0 0; font: var(--type-caption); color: var(--text-tertiary);">Davon: {{ activeReplay.apps }}</p>
+              </x-import>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{ isCatStyle }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: var(--space-5);">
+              <h2 style="margin: 0; font: var(--type-title-3);">Hinweisstil</h2>
+              <x-import component-from-global-scope="DidactDesignSystem_dab427.RadioGroup" hint-size="auto,auto" name="style" value="{{ settingsNudgeStyle }}" onChange="{{ setSettingsNudgeStyle }}" options="{{ nudgeStyleOptions }}"></x-import>
+              <div>
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Button" hint-size="auto,32px" variant="secondary" size="md" onClick="{{ previewStyle }}">Vorschau ansehen</x-import>
+              </div>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{ isCatApps }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: var(--space-4);">
+              <h2 style="margin: 0; font: var(--type-title-3);">Ausgenommene Apps</h2>
+              <p style="margin: 0; font: var(--type-caption); color: var(--text-tertiary);">Nie Hinweise, unabhängig von der Empfindlichkeit.</p>
+              <div style="display: flex; flex-direction: column; gap: 1px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden;">
+                <sc-for list="{{ exemptAppsList }}" as="app" hint-placeholder-count="3">
+                  <div style="display: flex; align-items: center; justify-content: space-between; padding: var(--space-2) var(--space-3); background: var(--surface-card);">
+                    <span style="font: var(--type-body-sm);">{{ app.name }}</span>
+                    <x-import component-from-global-scope="DidactDesignSystem_dab427.IconButton" hint-size="26,26" icon="x" size="sm" onClick="{{ app.onRemove }}" aria-label="Entfernen"></x-import>
+                  </div>
+                </sc-for>
+              </div>
+              <div style="display: flex; gap: var(--space-2); align-items: flex-end;">
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Select" hint-size="220,32" options="{{ availableAppsToAdd }}" value="{{ addExemptSelection }}" onChange="{{ setAddExemptSelection }}" containerStyle="{{ growStyle }}"></x-import>
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Button" hint-size="auto,32px" variant="secondary" onClick="{{ addExemptApp }}" disabled="{{ noAppsToAdd }}">Hinzufügen</x-import>
+              </div>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{ isCatQuiet }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: var(--space-4);">
+              <h2 style="margin: 0; font: var(--type-title-3);">Ruhezeiten</h2>
+              <p style="margin: 0; font: var(--type-caption); color: var(--text-tertiary);">In diesem Zeitfenster kommt nie ein Hinweis.</p>
+              <x-import component-from-global-scope="DidactDesignSystem_dab427.Switch" hint-size="auto,22" label="Ruhezeit aktiv" checked="{{ quietEnabled }}" onChange="{{ toggleQuiet }}" style="{{ fullWidthStyle }}"></x-import>
+              <div style="display: flex; align-items: center; gap: var(--space-3);">
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Input" hint-size="110,32" type="time" label="Von" value="{{ quietStart }}" onChange="{{ onQuietStartChange }}" mono="{{ true }}" disabled="{{ quietDisabled }}"></x-import>
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Input" hint-size="110,32" type="time" label="Bis" value="{{ quietEnd }}" onChange="{{ onQuietEndChange }}" mono="{{ true }}" disabled="{{ quietDisabled }}"></x-import>
+              </div>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{ isCatData }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: var(--space-4);">
+              <h2 style="margin: 0; font: var(--type-title-3);">Daten</h2>
+              <div style="display: flex; gap: var(--space-2);">
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Button" hint-size="auto,32px" variant="secondary" iconLeft="download">Als JSON exportieren…</x-import>
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Button" hint-size="auto,32px" variant="secondary" iconLeft="download">Als CSV exportieren…</x-import>
+              </div>
+              <div style="height: 1px; background: var(--border-subtle); margin: var(--space-1) 0;"></div>
+              <x-import component-from-global-scope="DidactDesignSystem_dab427.Button" hint-size="auto,32px" variant="danger" iconLeft="trash-2">Alle Daten löschen…</x-import>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{ isCatGeneral }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: var(--space-4);">
+              <h2 style="margin: 0; font: var(--type-title-3);">Allgemein</h2>
+              <x-import component-from-global-scope="DidactDesignSystem_dab427.Switch" hint-size="auto,22" label="Start bei Anmeldung" checked="{{ loginEnabled }}" onChange="{{ toggleLogin }}" style="{{ fullWidthStyle }}"></x-import>
+              <div style="height: 1px; background: var(--border-subtle);"></div>
+              <div style="display: flex; align-items: center; justify-content: space-between;">
+                <span style="font: var(--type-body-sm); color: var(--text-secondary);">Notausgang-Tastenkürzel</span>
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Badge" hint-size="auto,20px" mono="{{ true }}">⌘⇧P</x-import>
+              </div>
+              <div style="height: 1px; background: var(--border-subtle);"></div>
+              <div style="display: flex; align-items: center; justify-content: space-between;">
+                <span style="font: var(--type-body-sm); color: var(--text-secondary);">Lizenzstatus</span>
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Badge" hint-size="auto,20px" tone="settled">Aktiv</x-import>
+              </div>
+            </div>
+            </sc-if>
+
+          </div>
+        </div>
+      </section>
+      </sc-if>
+
+      <sc-if value="{{ showOnboarding }}" hint-placeholder-val="{{ false }}">
+      <section data-screen-label="Onboarding" style="display: flex; flex-direction: column; gap: var(--space-6); align-items: center;">
+        <div style="width: 100%; max-width: 640px;">
+          <h1 style="margin: 0; font: var(--type-title-1); letter-spacing: var(--tracking-title); color: var(--text-primary);">Das Onboarding</h1>
+          <p style="margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--text-secondary);">Vier Seiten. Die Berechtigungsseite ist der Moment, in dem die Installation kippt — sie bleibt bewusst ruhig.</p>
+        </div>
+
+        <div style="width: 520px; max-width: 100%; background: var(--surface-card); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-dialog); display: flex; flex-direction: column; overflow: hidden;">
+          <div style="padding: var(--space-8) var(--space-8) var(--space-6); min-height: 300px; display: flex; flex-direction: column; gap: var(--space-4);">
+
+            <sc-if value="{{ isOnb0 }}" hint-placeholder-val="{{ true }}">
+            <div style="display: flex; flex-direction: column; gap: var(--space-4);">
+              <h2 style="margin: 0; font: var(--type-title-2);">Willkommen bei TalkRemind</h2>
+              <p style="margin: 0; font: var(--type-body-sm); color: var(--text-primary);">TalkRemind bemerkt, wenn du längere Texte tippst, obwohl eine Diktier-App bereit steht — und erinnert dich im richtigen Moment, stattdessen zu sprechen.</p>
+              <p style="margin: 0; font: var(--type-body-sm); color: var(--text-secondary);">Kein Text verlässt dein Gerät. TalkRemind zählt Tastenanschläge und liest Zeichenzahlen, nie den Inhalt dessen, was du schreibst oder sprichst.</p>
+              <p style="margin: 0; font: var(--type-body-sm); color: var(--text-secondary);">Die App braucht zwei kurze Einrichtungsschritte, dann läuft sie im Hintergrund.</p>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{ isOnb1 }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: var(--space-4);">
+              <h2 style="margin: 0; font: var(--type-title-2);">Bedienungshilfen erlauben</h2>
+              <p style="margin: 0; font: var(--type-body-sm); color: var(--text-primary);">TalkRemind liest Tastenanschläge rein beobachtend mit — sie werden nicht verändert und nirgends als Zeichen gespeichert. Dafür braucht macOS die Berechtigung „Bedienungshilfen".</p>
+              <p style="margin: 0; font: var(--type-body-sm); color: var(--text-secondary);">Technisch passiert das über einen CGEventTap im Modus „listenOnly": der Quelltext speichert zu keinem Zeitpunkt, welche Taste gedrückt wurde — nur ob es ein Zeichen, eine Löschung oder eine Navigationstaste war.</p>
+              <div style="margin-top: var(--space-2);">
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Button" hint-size="auto,32px" variant="secondary" onClick="{{ grantPermission }}">Berechtigung erteilen…</x-import>
+              </div>
+              <span style="font: var(--type-caption); color: {{ permissionColor }};">{{ permissionStatusText }}</span>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{ isOnb2 }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: var(--space-4);">
+              <h2 style="margin: 0; font: var(--type-title-2);">Deine Diktier-App</h2>
+              <p style="margin: 0; font: var(--type-body-sm); color: var(--text-secondary);">Welche App nutzt du zum Diktieren? TalkRemind zeigt ihren Hotkey im Hinweis.</p>
+              <x-import component-from-global-scope="DidactDesignSystem_dab427.Select" hint-size="280,32" options="{{ dictationAppNames }}" value="{{ selectedDictationApp }}" onChange="{{ setSelectedDictationApp }}"></x-import>
+              <div>
+                <x-import component-from-global-scope="DidactDesignSystem_dab427.Button" hint-size="auto,32px" variant="secondary" onClick="{{ runDictationTest }}">Jetzt testen (20s)</x-import>
+              </div>
+              <span style="font: var(--type-caption); color: {{ dictationTestColor }};">{{ dictationTestText }}</span>
+            </div>
+            </sc-if>
+
+            <sc-if value="{{ isOnb3 }}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: var(--space-4);">
+              <h2 style="margin: 0; font: var(--type-title-2);">Wie soll der Hinweis aussehen?</h2>
+              <x-import component-from-global-scope="DidactDesignSystem_dab427.RadioGroup" hint-size="auto,auto" name="onbStyle" value="{{ onboardingStyle }}" onChange="{{ setOnboardingStyle }}" options="{{ nudgeStyleOptions }}"></x-import>
+            </div>
+            </sc-if>
+
+          </div>
+          <div style="display: flex; align-items: center; justify-content: space-between; padding: var(--space-4) var(--space-6); border-top: 1px solid var(--border-subtle); background: var(--surface-sunken);">
+            <x-import component-from-global-scope="DidactDesignSystem_dab427.Button" hint-size="auto,32px" variant="ghost" onClick="{{ onboardingBack }}" disabled="{{ onboardingBackDisabled }}">Zurück</x-import>
+            <div style="display: flex; gap: 6px;">
+              <sc-for list="{{ onboardingDots }}" as="dot" hint-placeholder-count="4">
+                <span style="width: 6px; height: 6px; border-radius: 50%; background: {{ dot.color }};"></span>
+              </sc-for>
+            </div>
+            <x-import component-from-global-scope="DidactDesignSystem_dab427.Button" hint-size="auto,32px" variant="primary" onClick="{{ onboardingNext }}">{{ onboardingNextLabel }}</x-import>
+          </div>
+        </div>
+      </section>
+      </sc-if>
+
+      <sc-if value="{{ showMenubar }}" hint-placeholder-val="{{ false }}">
+      <section data-screen-label="Menüleiste" style="display: flex; flex-direction: column; gap: var(--space-6);">
+        <div>
+          <h1 style="margin: 0; font: var(--type-title-1); letter-spacing: var(--tracking-title); color: var(--text-primary);">Menüleistensymbol &amp; App-Icon</h1>
+          <p style="margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--text-secondary); max-width: 62ch;">Vier Zustände, als Template-Bild in hell und dunkel. Der Ring deutet den Tagesstand an, ohne Zahl.</p>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: var(--space-6); padding: var(--space-8); background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg);">
+          <sc-for list="{{ menubarStates }}" as="st" hint-placeholder-count="4">
+            <div style="display: flex; flex-direction: column; align-items: center; gap: var(--space-2); width: 130px;">
+              <span style="position: relative; width: 38px; height: 38px; border-radius: 50%; background: {{ st.ring }}; display: flex; align-items: center; justify-content: center;">
+                <span style="width: 30px; height: 30px; border-radius: 50%; background: var(--surface-card); display: flex; align-items: center; justify-content: center; color: {{ st.color }};">
+                  <x-import component-from-global-scope="DidactDesignSystem_dab427.Icon" hint-size="18,18" name="{{ st.icon }}" size="{{ 18 }}"></x-import>
+                </span>
+              </span>
+              <span style="font: var(--type-body-sm); color: var(--text-primary); text-align: center;">{{ st.label }}</span>
+              <span style="font: var(--type-caption); color: var(--text-tertiary); text-align: center;">{{ st.desc }}</span>
+            </div>
+          </sc-for>
+        </div>
+
+        <div>
+          <h2 style="margin: 0 0 var(--space-3); font: var(--type-title-3);">App-Icon</h2>
+          <div style="display: flex; align-items: center; gap: var(--space-4);">
+            <div style="width: 96px; height: 96px; border-radius: 22px; background: repeating-linear-gradient(45deg, var(--surface-sunken), var(--surface-sunken) 8px, var(--surface-card) 8px, var(--surface-card) 16px); border: 1px solid var(--border-subtle);"></div>
+            <span style="font: var(--type-numeric); color: var(--text-tertiary);">.icns — Platzhalter, 512×512, noch nicht vorhanden</span>
+          </div>
+        </div>
+      </section>
+      </sc-if>
+
+      <sc-if value="{{ showDiagnostics }}" hint-placeholder-val="{{ false }}">
+      <section data-screen-label="Diagnose" style="display: flex; flex-direction: column; gap: var(--space-6);">
+        <div>
+          <h1 style="margin: 0; font: var(--type-title-1); letter-spacing: var(--tracking-title); color: var(--text-primary);">Die Diagnoseansicht</h1>
+          <p style="margin: var(--space-2) 0 0; font: var(--type-body-sm); color: var(--text-secondary); max-width: 62ch;">Oben eine lesbare Tabelle der letzten Auslöseprüfungen, unten weiterhin das rohe Protokoll. Beispieldaten.</p>
+        </div>
+
+        <div style="border: 1px solid var(--border-strong); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-dialog); background: var(--surface-card); display: flex; flex-direction: column;">
+          <div style="display: grid; grid-template-columns: 90px 100px 70px 1fr; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--surface-sunken); border-bottom: 1px solid var(--border-subtle);">
+            <span style="font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-tertiary);">Zeit</span>
+            <span style="font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-tertiary);">App</span>
+            <span style="font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-tertiary);">Zeichen</span>
+            <span style="font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-tertiary);">Ergebnis</span>
+          </div>
+          <sc-for list="{{ diagnosticsRows }}" as="row" hint-placeholder-count="5">
+            <div style="display: grid; grid-template-columns: 90px 100px 70px 1fr; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border-subtle);">
+              <span style="font: var(--type-numeric); color: var(--text-tertiary);">{{ row.time }}</span>
+              <span style="font: var(--type-body-sm); color: var(--text-primary);">{{ row.app }}</span>
+              <span style="font: var(--type-numeric); color: var(--text-tertiary);">{{ row.chars }}</span>
+              <span style="font: var(--type-body-sm); color: var(--text-secondary);">{{ row.result }}</span>
+            </div>
+          </sc-for>
+          <div style="padding: var(--space-3) var(--space-4); background: var(--surface-sunken); border-top: 1px solid var(--border-subtle); max-height: 180px; overflow: auto;">
+            <sc-for list="{{ logLines }}" as="line" hint-placeholder-count="4">
+              <div style="font: var(--weight-regular) 11px/1.5 var(--font-mono); color: var(--text-tertiary); white-space: pre-wrap;">{{ line }}</div>
+            </sc-for>
+          </div>
+        </div>
+      </section>
+      </sc-if>
+
+      <sc-if value="{{ showRationale }}" hint-placeholder-val="{{ true }}">
+      <section style="border-top: 1px solid var(--border-subtle); padding-top: var(--space-6); display: flex; flex-direction: column; gap: var(--space-3);">
+        <span style="font: var(--type-label); letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--text-tertiary);">Begründung</span>
+        <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: var(--space-2); font: var(--type-body-sm); color: var(--text-secondary); max-width: 68ch;">
+          <li>Sieben Inhaltsbereiche wurden zu sechs Seitenleisten-Kategorien gruppiert; Empfindlichkeit und Rückspiel-Simulator bleiben zusammen, weil der Simulator die Konsequenz der Einstellung direkt zeigen soll.</li>
+          <li>Icons kommen aus Lucide als Ersatz für SF Symbols — gleiche Strichstärke, kein Fallback-Glyph, wenn das Set nicht geladen ist.</li>
+          <li>Das App-Icon ist als Platzhalter markiert, weil noch keines existiert.</li>
+          <li>Rückspiel-Zahlen, Wochenverlauf und Diagnose-Einträge sind Beispieldaten zur Veranschaulichung, keine echten Messwerte.</li>
+          <li>Bewegung bleibt auf Zustandswechsel beschränkt — kein Puls, keine Ein-/Ausblendungen; die Schreibmarke lässt sich per Tweak auf reduzierte Bewegung stellen.</li>
+        </ul>
+      </section>
+      </sc-if>
+
+    </div>
+  </main>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1200,&quot;height&quot;:900},&quot;reducedMotion&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Verhalten&quot;},&quot;showRationale&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;,&quot;section&quot;:&quot;Verhalten&quot;}}">
+class Component extends DCLogic {
+  state = {
+    theme: 'light',
+    screen: 'nudge',
+    nudgeStyle: 'notable',
+    nudgeTextMode: 'short',
+    statsDataState: 'yes',
+    settingsCat: 'sensitivity',
+    settingsNudgeStyle: 'notable',
+    sensitivityIdx: 1,
+    exemptApps: ['Terminal', '1Password', 'Xcode'],
+    addExemptSelection: '',
+    quietEnabled: true,
+    quietStart: '22:00',
+    quietEnd: '07:00',
+    loginEnabled: true,
+    onboardingPage: 0,
+    permissionGranted: false,
+    dictationTestDone: false,
+    selectedDictationApp: 'superwhisper',
+    onboardingStyle: 'notable',
+  };
+
+  ALL_APPS = ['Terminal', '1Password', 'Xcode', 'Mail', 'Slack', 'Notizen'];
+  DICTATION_APPS = [
+    { id: 'superwhisper', name: 'superwhisper', hotkey: '⌥Leertaste' },
+    { id: 'wispr', name: 'Wispr Flow', hotkey: 'Fn Fn' },
+    { id: 'fluid', name: 'FluidVoice', hotkey: '⌘⇧D' },
+  ];
+  SENSITIVITY = [
+    { name: 'Entspannt', desc: 'ab 400 Zeichen, min. 8 s, höchstens 4/Tag' },
+    { name: 'Normal', desc: 'ab 260 Zeichen, min. 6 s, höchstens 6/Tag' },
+    { name: 'Wachsam', desc: 'ab 180 Zeichen, min. 5 s, höchstens 8/Tag' },
+    { name: 'Streng', desc: 'ab 120 Zeichen, min. 4 s, höchstens 10/Tag' },
+  ];
+  REPLAY = [
+    { total: 14, perDay: '2,0', apps: 'Mail 6, Slack 4, Notizen 2' },
+    { total: 31, perDay: '4,4', apps: 'Mail 12, Slack 9, Notizen 5' },
+    { total: 52, perDay: '7,4', apps: 'Mail 19, Slack 17, Notizen 9' },
+    { total: 71, perDay: '10,1', apps: 'Mail 24, Slack 22, Notizen 12' },
+  ];
+  STYLE_DESC = {
+    subtle: 'Nur das Menüleistensymbol ändert kurz Form und Farbe — im Augenwinkel wahrnehmbar, ohne den Blick zu zwingen.',
+    notable: 'Ein randloses Feld erscheint für drei Sekunden unter der Menüleiste. Der Standard: schnell erfassbar, ohne zu unterbrechen.',
+    textfield: 'Ein schmaler Streifen direkt unter der Schreibmarke — fühlt sich wie ein Autovervollständigungs-Vorschlag an, verdeckt den Text nicht.',
+    screenBlock: 'Der Bildschirm verdunkelt sich bewusst. Löst sich nach 10 Sekunden von selbst, reagiert auf Esc und Klick.',
+  };
+  SHORT_HINTS = ['Sprich es einfach', 'Stimme statt Tastatur?', 'Schneller per Diktat'];
+  LONG_HINTS = ['Deine Hände könnten Pause machen', 'Kurz innehalten und sprechen?', 'Tastatur pausieren, Stimme nutzen'];
+  WEEK = [
+    { d: 'Mo', v: 40 }, { d: 'Di', v: 65 }, { d: 'Mi', v: 30 }, { d: 'Do', v: 80 },
+    { d: 'Fr', v: 55 }, { d: 'Sa', v: 15 }, { d: 'So', v: 10 },
+  ];
+  DIAG_ROWS = [
+    { time: '09:14:02', app: 'Mail', chars: 612, result: 'Hinweis gezeigt: Merklich' },
+    { time: '09:16:40', app: 'Terminal', chars: 340, result: 'kein Hinweis: Terminal ist ausgenommen' },
+    { time: '09:22:11', app: 'Slack', chars: 205, result: 'kein Hinweis: unter Schwelle (180)' },
+    { time: '09:40:55', app: 'Notizen', chars: 890, result: 'Hinweis gezeigt: Textfield' },
+    { time: '10:02:18', app: 'Mail', chars: 1240, result: 'kein Hinweis: Tagesobergrenze erreicht (8/8)' },
+  ];
+  LOG_LINES = [
+    '{"ts":"2026-09-15T09:14:02Z","event":"nudge.shown","style":"notable","app":"com.apple.mail"}',
+    '{"ts":"2026-09-15T09:16:40Z","event":"nudge.skipped","reason":"exempt","app":"com.apple.Terminal"}',
+    '{"ts":"2026-09-15T09:22:11Z","event":"nudge.skipped","reason":"below_threshold","chars":205}',
+    '{"ts":"2026-09-15T10:02:18Z","event":"nudge.skipped","reason":"daily_cap_reached","cap":8}',
+  ];
+
+  onboardingLabels = ['Willkommen', 'Bedienungshilfen erlauben', 'Deine Diktier-App', 'Hinweisstil'];
+
+  componentDidMount() {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    this.setState({ theme: mq.matches ? 'dark' : 'light' });
+    this._mq = mq;
+    this._mqListener = (e) => this.setState({ theme: e.matches ? 'dark' : 'light' });
+    mq.addEventListener('change', this._mqListener);
+  }
+
+  componentWillUnmount() {
+    if (this._mq && this._mqListener) this._mq.removeEventListener('change', this._mqListener);
+  }
+
+  renderVals() {
+    const s = this.state;
+    const set = (k) => (v) => this.setState({ [k]: v });
+
+    const nudgeStyleOptions = [
+      { value: 'subtle', label: 'Dezent', hint: 'Nur das Menüleistensymbol ändert sich kurz.' },
+      { value: 'notable', label: 'Merklich', hint: 'Ein kleines Feld erscheint für 3 Sekunden (empfohlen).' },
+      { value: 'textfield', label: 'Textfield', hint: 'Ein Hinweis direkt unter der Schreibmarke.' },
+      { value: 'screenBlock', label: 'ScreenBlock', hint: 'Der Bildschirm verdunkelt sich kurz — für spürbare Erinnerung.' },
+    ];
+
+    const activeReplay = this.REPLAY[s.sensitivityIdx];
+    const activeLevel = this.SENSITIVITY[s.sensitivityIdx];
+
+    const exemptAppsList = s.exemptApps.map((name) => ({
+      name,
+      onRemove: () => this.setState((prev) => ({ exemptApps: prev.exemptApps.filter((n) => n !== name) })),
+    }));
+    const availableApps = this.ALL_APPS.filter((a) => !s.exemptApps.includes(a));
+    const addExemptSelection = s.addExemptSelection || availableApps[0] || '';
+
+    const settingsCatDefs = [
+      { id: 'sensitivity', icon: 'sliders-horizontal', label: 'Empfindlichkeit' },
+      { id: 'style', icon: 'message-square', label: 'Hinweisstil' },
+      { id: 'apps', icon: 'ban', label: 'Ausgenommene Apps' },
+      { id: 'quiet', icon: 'moon', label: 'Ruhezeiten' },
+      { id: 'data', icon: 'database', label: 'Daten' },
+      { id: 'general', icon: 'settings', label: 'Allgemein' },
+    ];
+    const settingsCategories = settingsCatDefs.map((c) => {
+      const active = c.id === s.settingsCat;
+      return {
+        ...c,
+        onSelect: () => this.setState({ settingsCat: c.id }),
+        buttonStyle: `display:flex;align-items:center;gap:10px;height:30px;padding:0 10px;border:none;border-radius:6px;cursor:pointer;text-align:left;background:${active ? 'var(--surface-accent)' : 'transparent'};color:${active ? 'var(--text-accent)' : 'var(--text-secondary)'};font:var(--weight-medium) var(--text-sm)/1 var(--font-ui);`,
+      };
+    });
+
+    const menubarStates = [
+      { icon: 'mic-off', label: 'Berechtigung fehlt', desc: 'Bedienungshilfen nicht erteilt', ring: 'var(--border-subtle)', color: 'var(--text-disabled)' },
+      { icon: 'mic', label: 'Still', desc: 'Ring: 38% Diktat-Anteil heute', ring: 'conic-gradient(var(--accent) 137deg, var(--border-strong) 0deg)', color: 'var(--text-secondary)' },
+      { icon: 'mic', label: 'Hinweis aktiv', desc: 'Kurzer Wechsel, 4 Sekunden', ring: 'conic-gradient(var(--accent) 137deg, var(--border-strong) 0deg)', color: 'var(--accent-ink)' },
+      { icon: 'pause', label: 'Pausiert', desc: 'Notausgang, 1 Stunde', ring: 'var(--border-subtle)', color: 'var(--caution)' },
+    ];
+
+    const onboardingIdx = s.onboardingPage;
+    const onboardingDots = this.onboardingLabels.map((_, i) => ({
+      color: i === onboardingIdx ? 'var(--accent)' : 'var(--border-strong)',
+    }));
+
+    const weekMax = Math.max(...this.WEEK.map((w) => w.v));
+    const weekBars = this.WEEK.map((w) => ({ d: w.d, h: Math.round((w.v / weekMax) * 100) + '%' }));
+
+    const dictationEntry = this.DICTATION_APPS.find((a) => a.id === s.selectedDictationApp) || this.DICTATION_APPS[0];
+    const hintPool = s.nudgeTextMode === 'short' ? this.SHORT_HINTS : this.LONG_HINTS;
+
+    return {
+      theme: s.theme,
+      isDark: s.theme === 'dark',
+      toggleTheme: () => this.setState({ theme: s.theme === 'dark' ? 'light' : 'dark' }),
+
+      screen: s.screen,
+      setScreen: set('screen'),
+      screenTabs: [
+        { value: 'nudge', label: 'Hinweis' },
+        { value: 'stats', label: 'Statistik' },
+        { value: 'settings', label: 'Einstellungen' },
+        { value: 'onboarding', label: 'Onboarding' },
+        { value: 'menubar', label: 'Menüleiste' },
+        { value: 'diagnostics', label: 'Diagnose' },
+      ],
+      showNudge: s.screen === 'nudge',
+      showStats: s.screen === 'stats',
+      showSettings: s.screen === 'settings',
+      showOnboarding: s.screen === 'onboarding',
+      showMenubar: s.screen === 'menubar',
+      showDiagnostics: s.screen === 'diagnostics',
+      showRationale: this.props.showRationale ?? true,
+
+      // Nudge
+      nudgeStyle: s.nudgeStyle,
+      setNudgeStyle: set('nudgeStyle'),
+      nudgeStyleTabs: nudgeStyleOptions.map((o) => ({ value: o.value, label: o.label })),
+      nudgeStyleDescription: this.STYLE_DESC[s.nudgeStyle],
+      isDezent: s.nudgeStyle === 'subtle',
+      isNotable: s.nudgeStyle === 'notable',
+      isTextfield: s.nudgeStyle === 'textfield',
+      isScreenBlock: s.nudgeStyle === 'screenBlock',
+      nudgeTextMode: s.nudgeTextMode,
+      setNudgeTextMode: set('nudgeTextMode'),
+      textModeTabs: [{ value: 'short', label: 'Kurzer Text' }, { value: 'long', label: 'Langer Text' }],
+      currentHint: hintPool[0],
+      hotkeyHint: dictationEntry.hotkey,
+      iconTertiaryStyle: 'color:var(--text-tertiary);',
+      caretAnimation: this.props.reducedMotion ? 'none' : 'tr-blink 1.1s steps(2) infinite',
+
+      // Stats
+      statsDataState: s.statsDataState,
+      setStatsDataState: set('statsDataState'),
+      dataStateTabs: [{ value: 'yes', label: 'Genug Daten' }, { value: 'no', label: 'Noch keine' }],
+      statsHasData: s.statsDataState === 'yes',
+      statsNoData: s.statsDataState === 'no',
+      weekBars,
+
+      // Settings
+      settingsCategories,
+      isCatSensitivity: s.settingsCat === 'sensitivity',
+      isCatStyle: s.settingsCat === 'style',
+      isCatApps: s.settingsCat === 'apps',
+      isCatQuiet: s.settingsCat === 'quiet',
+      isCatData: s.settingsCat === 'data',
+      isCatGeneral: s.settingsCat === 'general',
+      sensitivityIdx: s.sensitivityIdx,
+      onSensitivityInput: (e) => this.setState({ sensitivityIdx: parseInt(e.target.value, 10) }),
+      sensitivityLevels: this.SENSITIVITY.map((l, i) => ({ name: l.name, color: i === s.sensitivityIdx ? 'var(--text-primary)' : 'var(--text-tertiary)' })),
+      activeLevelDesc: activeLevel.name + ' — ' + activeLevel.desc,
+      activeReplay,
+      settingsNudgeStyle: s.settingsNudgeStyle,
+      setSettingsNudgeStyle: set('settingsNudgeStyle'),
+      nudgeStyleOptions,
+      previewStyle: () => this.setState({ screen: 'nudge', nudgeStyle: s.settingsNudgeStyle }),
+      exemptAppsList,
+      availableAppsToAdd: availableApps,
+      addExemptSelection,
+      setAddExemptSelection: set('addExemptSelection'),
+      noAppsToAdd: availableApps.length === 0,
+      addExemptApp: () => {
+        const pick = s.addExemptSelection || availableApps[0];
+        if (!pick) return;
+        this.setState((prev) => ({ exemptApps: [...prev.exemptApps, pick], addExemptSelection: '' }));
+      },
+      growStyle: 'flex:1;',
+      fullWidthStyle: 'width:100%;',
+      quietEnabled: s.quietEnabled,
+      toggleQuiet: () => this.setState({ quietEnabled: !s.quietEnabled }),
+      quietDisabled: !s.quietEnabled,
+      quietStart: s.quietStart,
+      quietEnd: s.quietEnd,
+      onQuietStartChange: (e) => this.setState({ quietStart: e.target.value }),
+      onQuietEndChange: (e) => this.setState({ quietEnd: e.target.value }),
+      loginEnabled: s.loginEnabled,
+      toggleLogin: () => this.setState({ loginEnabled: !s.loginEnabled }),
+
+      // Onboarding
+      isOnb0: onboardingIdx === 0,
+      isOnb1: onboardingIdx === 1,
+      isOnb2: onboardingIdx === 2,
+      isOnb3: onboardingIdx === 3,
+      onboardingDots,
+      onboardingBack: () => this.setState((prev) => ({ onboardingPage: Math.max(0, prev.onboardingPage - 1) })),
+      onboardingNext: () => this.setState((prev) => (prev.onboardingPage >= 3 ? prev : { onboardingPage: prev.onboardingPage + 1 })),
+      onboardingBackDisabled: onboardingIdx === 0,
+      onboardingNextLabel: onboardingIdx === 3 ? 'Fertig' : 'Weiter',
+      grantPermission: () => this.setState({ permissionGranted: true }),
+      permissionColor: s.permissionGranted ? 'var(--settled)' : 'var(--text-tertiary)',
+      permissionStatusText: s.permissionGranted ? '✓ Erteilt' : 'Noch nicht erteilt — Klick öffnet die Systemeinstellungen.',
+      dictationAppNames: this.DICTATION_APPS.map((a) => a.name),
+      selectedDictationApp: dictationEntry.name,
+      setSelectedDictationApp: (name) => {
+        const found = this.DICTATION_APPS.find((a) => a.name === name);
+        if (found) this.setState({ selectedDictationApp: found.id });
+      },
+      runDictationTest: () => this.setState({ dictationTestDone: true }),
+      dictationTestColor: s.dictationTestDone ? 'var(--settled)' : 'var(--text-tertiary)',
+      dictationTestText: s.dictationTestDone
+        ? '✓ Erkannt — 47 Wörter in 12 Sekunden. Getippt hättest du dafür etwa 40 Sekunden gebraucht.'
+        : 'Diktiere kurz etwas, während der Test läuft, um die Erkennung zu bestätigen. Du kannst auch ohne Test fortfahren.',
+      onboardingStyle: s.onboardingStyle,
+      setOnboardingStyle: set('onboardingStyle'),
+
+      // Menubar
+      menubarStates,
+
+      // Diagnostics
+      diagnosticsRows: this.DIAG_ROWS,
+      logLines: this.LOG_LINES,
+    };
+  }
+}
+
+</script>
+</body>
+</html>
