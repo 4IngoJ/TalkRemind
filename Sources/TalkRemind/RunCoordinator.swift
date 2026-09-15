@@ -33,6 +33,20 @@ final class RunCoordinator {
     private var charCountPollTimer: Timer?
     private var lastKnownCharCount: [String: Int] = [:]
 
+    /// F-TRG-2: rolling 5-minute window of human characters typed per app,
+    /// accumulated independently of any single `TypingRun` — this is what
+    /// lets a steady-but-bursty typist (never one long enough run to hit
+    /// the main F-TRG-1 threshold) still get caught.
+    private struct SlowWriterAccumulator {
+        var windowStart: Date
+        var chars: Int = 0
+        var activeSeconds: TimeInterval = 0
+        var lastCharAt: Date?
+    }
+    private var slowWriterAccumulators: [String: SlowWriterAccumulator] = [:]
+    private var lastSlowWriterNudgeAt: [String: Date] = [:]
+    private static let slowWriterWindow: TimeInterval = 300
+
     var onNudge: ((String, NudgeStyle, String, CGRect?) -> Void)?
     var onCalibrationSuggestion: ((CalibrationPolicy.Suggestion) -> Void)?
     var onExemptionSuggestion: ((String) -> Void)?
@@ -166,6 +180,60 @@ final class RunCoordinator {
         } else if case .started(let run) = output {
             evaluateTrigger(run: run, bundleID: ks.bundleID)
         }
+
+        if ks.kind == .character, ks.source == .human {
+            accumulateSlowWriter(ks)
+        }
+    }
+
+    /// F-TRG-2: updates the rolling accumulator for `ks.bundleID` and
+    /// checks the slow-writer trigger on every qualifying human keystroke.
+    private func accumulateSlowWriter(_ ks: ClassifiedKeystroke) {
+        var acc = slowWriterAccumulators[ks.bundleID] ?? SlowWriterAccumulator(windowStart: ks.at)
+        if ks.at.timeIntervalSince(acc.windowStart) > Self.slowWriterWindow {
+            acc = SlowWriterAccumulator(windowStart: ks.at)
+        }
+        if let last = acc.lastCharAt {
+            let gap = ks.at.timeIntervalSince(last)
+            if gap < settings.sensitivity.pauseTolerance {
+                acc.activeSeconds += gap
+            }
+        }
+        acc.chars += 1
+        acc.lastCharAt = ks.at
+        slowWriterAccumulators[ks.bundleID] = acc
+
+        let snapshot = focusProbe.snapshot(bundleID: ks.bundleID)
+        let context = makeContext(bundleID: ks.bundleID, snapshot: snapshot)
+        let decision = TriggerEvaluator.evaluateSlowWriter(
+            accumulatedChars: acc.chars,
+            accumulatedActiveSeconds: acc.activeSeconds,
+            context: context,
+            history: history,
+            settings: settings,
+            lastSlowWriterNudgeAt: lastSlowWriterNudgeAt[ks.bundleID],
+            now: ks.at
+        )
+
+        guard case .nudge(let style, _) = decision else { return }
+        if Date() < Preferences.calibrationEndsAt {
+            TLog.debug(.trigger, "slow-writer nudge suppressed — calibration window active", fields: ["bundleID": ks.bundleID])
+            return
+        }
+
+        lastSlowWriterNudgeAt[ks.bundleID] = ks.at
+        // Reset so the same accumulated activity can't immediately re-fire
+        // once the once-per-hour cap in TriggerEvaluator expires.
+        slowWriterAccumulators[ks.bundleID] = SlowWriterAccumulator(windowStart: ks.at)
+
+        let record = NudgeRecord(at: ks.at, bundleID: ks.bundleID, style: style)
+        history.recentNudges.append(record)
+        database?.recordNudge(record, fellBack: false)
+        TLog.notice(.nudge, "NUDGE FIRED (slow writer)", fields: [
+            "bundleID": ks.bundleID, "style": style.rawValue, "accumulatedChars": String(acc.chars),
+            "accumulatedActiveSeconds": String(format: "%.1f", acc.activeSeconds)
+        ])
+        onNudge?(ks.bundleID, style, Preferences.chosenDictationAppHotkeyHint, snapshot.insertionPointBounds)
     }
 
     private func tick() {
@@ -274,9 +342,8 @@ final class RunCoordinator {
         }
     }
 
-    private func evaluateTrigger(run: TypingRun, bundleID: String) {
-        let snapshot = focusProbe.snapshot(bundleID: bundleID)
-        let context = Context(
+    private func makeContext(bundleID: String, snapshot: FocusProbe.Snapshot) -> Context {
+        Context(
             bundleID: bundleID,
             fieldKind: snapshot.fieldKind,
             secureInputActive: snapshot.secureInputActive,
@@ -286,6 +353,11 @@ final class RunCoordinator {
             systemMuted: false,
             isAIChatContext: settings.aiChatBundleIDs.contains(bundleID)
         )
+    }
+
+    private func evaluateTrigger(run: TypingRun, bundleID: String) {
+        let snapshot = focusProbe.snapshot(bundleID: bundleID)
+        let context = makeContext(bundleID: bundleID, snapshot: snapshot)
 
         let decision = TriggerEvaluator.evaluate(run: run, context: context, history: history, settings: settings, now: Date())
 

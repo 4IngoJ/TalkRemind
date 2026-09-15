@@ -4,6 +4,23 @@ Wird bei jedem nennenswerten Schritt aktualisiert. Neuester Eintrag oben.
 
 ---
 
+## 2026-09-15 (fünfte Runde) — F-TRG-2 (Slow-Writer-Auslöser) verdrahtet
+
+Der in der letzten Runde festgehaltene Fund ist jetzt behoben: `TriggerEvaluator.evaluateSlowWriter` war fertig codiert und getestet, wurde aber von `RunCoordinator` nirgends aufgerufen. Ein Nutzer, der stetig, aber nie in einem langen Zug tippt, wurde dadurch nie erkannt.
+
+`RunCoordinator` führt jetzt pro App einen rollierenden 5-Minuten-Akkumulator (`SlowWriterAccumulator`: Zeichen, aktive Tippsekunden, Fensterstart). Jeder menschliche Zeichen-Keystroke aktualisiert ihn und ruft `evaluateSlowWriter` auf — unabhängig vom laufenden `TypingRunMachine`-Zustand, denn genau das ist der Punkt: kurze Bursts, die einzeln nie den Hauptauslöser erreichen, sollen sich über das Fenster aufsummieren. Aktive Sekunden zählen nur, wenn die Lücke zwischen zwei Zeichen unter der konfigurierten Pausentoleranz liegt, damit Leerlauf nicht als Tippzeit durchgeht. Das Fenster setzt sich nach 5 Minuten oder nach einem ausgelösten Hinweis zurück; die Einmal-pro-Stunde-Sperre sitzt bereits in `TriggerEvaluator` und wurde nicht verändert.
+
+Die Kontext-Konstruktion (`Context(bundleID:...)`) war zuvor inline in `evaluateTrigger` dupliziert und ist jetzt in `makeContext(bundleID:snapshot:)` zusammengefasst, von beiden Auslösepfaden genutzt.
+
+**95 Tests weiterhin grün** (TriggerEvaluator-seitig unverändert, keine neuen Core-Tests nötig — die Logik dort war schon getestet, es fehlte nur der Aufruf). Live geprüft: `swift build` und `swift run` starten fehlerfrei, Log zeigt normalen Start ohne neue Fehler oder Abstürze. Ein echter Slow-Writer-Durchlauf ließe sich nur mit echten, nicht synthetisch injizierten Tastatureingaben auslösen (`KeystrokeSource.human` vs. `.injected` ist Absicht, kein Testartefakt) — das bleibt für eine Live-Sitzung mit dem Nutzer am Gerät offen.
+
+### Weiterhin offen
+
+- **Design-Import** — weiterhin blockiert auf `/design-login` in einer interaktiven Sitzung (siehe letzter Eintrag).
+- **V8, V12, V14, V16–V20** — unverändert auf den Design-Pass verschoben, siehe letzter Eintrag.
+
+---
+
 ## 2026-09-15 (vierte Runde) — Verbesserungskatalog umgesetzt (V1–V7, V9–V11, V13, V4, V15-Kern)
 
 Umsetzung von [docs/review-und-verbesserungen.md](review-und-verbesserungen.md). Alle Änderungen ohne UI-Prüfung am laufenden Gerät committet — der Nutzer arbeitet parallel am Mac, UI-Prüfung folgt separat.
