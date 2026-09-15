@@ -26,6 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onShowStats: { [weak self] in self?.showStats() },
             onShowSettings: { [weak self] in self?.showSettings() },
             onTestStyle: { [weak self] style in self?.testNudgeStyle(style) },
+            onPause: { [weak self] seconds, label in self?.pause(for: seconds, label: label) },
+            onPauseIndefinitely: { [weak self] in self?.pauseIndefinitely() },
+            onResume: { [weak self] in self?.resumeFromPause() },
             onQuit: { NSApp.terminate(nil) }
         )
         statusItemController = status
@@ -103,23 +106,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func triggerEmergencyPause() {
-        guard let coordinator = runCoordinator else { return }
         TLog.notice(.app, "emergency hotkey triggered — pausing for 1 hour and dismissing any active overlay")
         nudgePresenter.dismissScreenBlock()
+        pause(for: 3600, label: "Pausiert (Notausgang) — 1 Stunde")
+    }
+
+    /// V7: the shared mechanism behind both the emergency hotkey and the
+    /// pause menu (Stufe 2, "Pausieren mit Zeitoptionen"). One `pausedUntil`
+    /// date drives both `TriggerEvaluator` and the menu-bar label — no
+    /// separate bool to keep in sync.
+    func pause(for seconds: TimeInterval, label: String) {
+        guard let coordinator = runCoordinator else { return }
         var updated = coordinator.currentSettings
-        updated.globallyPaused = true
+        updated.pausedUntil = Date().addingTimeInterval(seconds)
         coordinator.currentSettings = updated
-        statusItemController?.showEmergencyPauseIndicator()
+        statusItemController?.showPausedIndicator(label: label)
 
         emergencyPauseTimer?.invalidate()
-        emergencyPauseTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: false) { [weak self] _ in
-            guard let self, let coordinator = self.runCoordinator else { return }
-            var restored = coordinator.currentSettings
-            restored.globallyPaused = false
-            coordinator.currentSettings = restored
-            self.statusItemController?.updatePermissionState(trusted: Permissions.isAccessibilityTrusted())
-            TLog.notice(.app, "emergency pause expired after 1 hour, resuming")
+        emergencyPauseTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            self?.resumeFromPause()
         }
+        TLog.notice(.app, "paused", fields: ["untilEpoch": String(updated.pausedUntil!.timeIntervalSince1970), "label": label])
+    }
+
+    /// V7: "bis auf Weiteres" — no timer, stays paused until explicitly resumed.
+    func pauseIndefinitely() {
+        guard let coordinator = runCoordinator else { return }
+        var updated = coordinator.currentSettings
+        updated.pausedUntil = .distantFuture
+        coordinator.currentSettings = updated
+        statusItemController?.showPausedIndicator(label: "Pausiert (bis auf Weiteres)")
+        emergencyPauseTimer?.invalidate()
+        emergencyPauseTimer = nil
+        TLog.notice(.app, "paused indefinitely")
+    }
+
+    func resumeFromPause() {
+        guard let coordinator = runCoordinator else { return }
+        var restored = coordinator.currentSettings
+        restored.pausedUntil = nil
+        coordinator.currentSettings = restored
+        emergencyPauseTimer?.invalidate()
+        emergencyPauseTimer = nil
+        statusItemController?.updatePermissionState(trusted: Permissions.isAccessibilityTrusted())
+        TLog.notice(.app, "resumed from pause")
     }
 
     /// Lets a user (or, right now, verification during development) preview

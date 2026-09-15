@@ -20,9 +20,16 @@ public enum TriggerEvaluator {
         now: Date
     ) -> TriggerDecision {
 
-        // F-BLK-1
-        if settings.globallyPaused || settings.quietHoursActive {
-            return .silent(reason: .globallyPausedOrQuietHours)
+        // F-BLK-1 (V7: pausedUntil replaces the old plain bool)
+        if let pausedUntil = settings.pausedUntil, now < pausedUntil {
+            return .silent(reason: .paused)
+        }
+        if settings.quietHours.isActive(at: now) {
+            return .silent(reason: .quietHours)
+        }
+        // V5 — per-app snooze ("in dieser App heute/nie mehr").
+        if let snoozedUntil = settings.snoozedUntil[context.bundleID], now < snoozedUntil {
+            return .silent(reason: .appSnoozed)
         }
         // F-BLK-2 — hard, no setting overrides this.
         if context.secureInputActive {
@@ -31,6 +38,11 @@ public enum TriggerEvaluator {
         // F-BLK-3
         if context.isExemptApp || settings.exemptBundleIDs.contains(context.bundleID) {
             return .silent(reason: .exemptApp)
+        }
+        // V15 — per-app override can fully disable a nudge for this app.
+        let override = settings.override(for: context.bundleID)
+        if override?.disabled == true {
+            return .silent(reason: .appDisabledByOverride)
         }
         // F-BLK-4a — dictation cooldown
         if let lastDictation = history.lastDictationAt[context.bundleID] {
@@ -68,19 +80,29 @@ public enum TriggerEvaluator {
             return .silent(reason: .notRecentEnough)
         }
 
-        // F-TRG-3 — single-line fields need double the threshold.
-        let effectiveThreshold = run.fieldKind == .field
-            ? settings.sensitivity.charThreshold * 2
-            : settings.sensitivity.charThreshold
+        // V15 — an app override can swap in a different sensitivity preset.
+        let effectiveSensitivity = override?.preset?.defaults ?? settings.sensitivity
 
-        let meetsMainTrigger = run.charCount >= effectiveThreshold && run.duration >= settings.sensitivity.minDuration
+        // F-TRG-3 — single-line fields need double the threshold.
+        var effectiveThreshold = Double(effectiveSensitivity.charThreshold)
+        if run.fieldKind == .field {
+            effectiveThreshold *= 2
+        }
+        // V11 — AI-chat prompts get a lower bar than everything else,
+        // applied after the single-line doubling so a one-line prompt box
+        // still benefits from it.
+        if context.isAIChatContext {
+            effectiveThreshold *= settings.aiChatThresholdMultiplier
+        }
+
+        let meetsMainTrigger = Double(run.charCount) >= effectiveThreshold && run.duration >= effectiveSensitivity.minDuration
 
         guard meetsMainTrigger else {
             return .silent(reason: .belowThreshold)
         }
 
         // F-BLK-7 — frequency caps, checked only once we know we'd otherwise fire.
-        if let capReason = checkFrequencyCaps(context: context, history: history, settings: settings, now: now) {
+        if let capReason = checkFrequencyCaps(context: context, history: history, settings: settings, sensitivity: effectiveSensitivity, now: now) {
             return .silent(reason: capReason)
         }
 
@@ -88,13 +110,16 @@ public enum TriggerEvaluator {
         // here as an additional minimum-gap multiplier already folded into
         // checkFrequencyCaps via `history.frequencyDamped`.
 
+        // V15 — an app override can swap in a different style.
+        let effectiveStyle = override?.style ?? settings.style
+
         // F-BLK-9 — target already met: still nudge, but caller must clamp
         // the style to `.subtle` (F-ADP-2). We signal that via style choice.
         if let share = history.todayDictationShare, share >= settings.targetDictationShare {
             return .nudge(style: .subtle, forcedBySlowWriter: false)
         }
 
-        return .nudge(style: settings.style, forcedBySlowWriter: false)
+        return .nudge(style: effectiveStyle, forcedBySlowWriter: false)
     }
 
     /// F-TRG-2: the slow-writer trigger, evaluated independently of the
@@ -109,14 +134,23 @@ public enum TriggerEvaluator {
         lastSlowWriterNudgeAt: Date?,
         now: Date
     ) -> TriggerDecision {
-        if settings.globallyPaused || settings.quietHoursActive {
-            return .silent(reason: .globallyPausedOrQuietHours)
+        if let pausedUntil = settings.pausedUntil, now < pausedUntil {
+            return .silent(reason: .paused)
+        }
+        if settings.quietHours.isActive(at: now) {
+            return .silent(reason: .quietHours)
+        }
+        if let snoozedUntil = settings.snoozedUntil[context.bundleID], now < snoozedUntil {
+            return .silent(reason: .appSnoozed)
         }
         if context.secureInputActive {
             return .silent(reason: .secureInput)
         }
         if context.isExemptApp || settings.exemptBundleIDs.contains(context.bundleID) {
             return .silent(reason: .exemptApp)
+        }
+        if settings.override(for: context.bundleID)?.disabled == true {
+            return .silent(reason: .appDisabledByOverride)
         }
         if context.microphoneHeldByConferenceApp || context.presentationOrScreenShareActive {
             return .silent(reason: .conferenceOrPresentation)
@@ -139,11 +173,12 @@ public enum TriggerEvaluator {
         context: Context,
         history: NudgeHistory,
         settings: Settings,
+        sensitivity: SensitivitySettings,
         now: Date
     ) -> BlockReason? {
         let effectiveGapMinutes = history.frequencyDamped
-            ? settings.sensitivity.minGapMinutes * 2
-            : settings.sensitivity.minGapMinutes
+            ? sensitivity.minGapMinutes * 2
+            : sensitivity.minGapMinutes
         let minGap = TimeInterval(effectiveGapMinutes * 60)
 
         if let mostRecent = history.recentNudges.map(\.at).max(),
@@ -153,7 +188,7 @@ public enum TriggerEvaluator {
 
         let todayStart = Calendar.current.startOfDay(for: now)
         let todayCount = history.recentNudges.filter { $0.at >= todayStart }.count
-        if todayCount >= settings.sensitivity.dailyCap {
+        if todayCount >= sensitivity.dailyCap {
             return .frequencyCap
         }
 

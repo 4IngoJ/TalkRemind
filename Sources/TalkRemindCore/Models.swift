@@ -73,6 +73,13 @@ public struct Context: Codable {
     public var microphoneHeldByConferenceApp: Bool
     public var presentationOrScreenShareActive: Bool
     public var systemMuted: Bool
+    /// V11: true when `bundleID` is a known AI-chat context (Claude Desktop,
+    /// ChatGPT, Perplexity, IDE chat sidebars, …) per
+    /// review-und-verbesserungen.md §2.2 — prompts are the single most
+    /// dictation-friendly text a person writes (long, informal, formatting
+    /// never matters, typos are harmless), so the char threshold there is
+    /// deliberately lower than everywhere else. See `TriggerEvaluator`.
+    public var isAIChatContext: Bool
 
     public init(
         bundleID: String,
@@ -81,7 +88,8 @@ public struct Context: Codable {
         isExemptApp: Bool = false,
         microphoneHeldByConferenceApp: Bool = false,
         presentationOrScreenShareActive: Bool = false,
-        systemMuted: Bool = false
+        systemMuted: Bool = false,
+        isAIChatContext: Bool = false
     ) {
         self.bundleID = bundleID
         self.fieldKind = fieldKind
@@ -90,6 +98,7 @@ public struct Context: Codable {
         self.microphoneHeldByConferenceApp = microphoneHeldByConferenceApp
         self.presentationOrScreenShareActive = presentationOrScreenShareActive
         self.systemMuted = systemMuted
+        self.isAIChatContext = isAIChatContext
     }
 }
 
@@ -208,6 +217,54 @@ public struct SensitivitySettings: Codable, Equatable {
     }
 }
 
+/// V3: a daily quiet window ("vor 9 Uhr und nach 18 Uhr still"). Handles
+/// wraparound (e.g. 22:00–07:00) so a single overnight window doesn't need
+/// two entries. Minutes are minutes-since-midnight in the user's local time.
+public struct QuietHours: Codable, Equatable {
+    public var enabled: Bool
+    public var startMinute: Int // 0...1439
+    public var endMinute: Int   // 0...1439
+
+    public init(enabled: Bool, startMinute: Int, endMinute: Int) {
+        self.enabled = enabled
+        self.startMinute = startMinute
+        self.endMinute = endMinute
+    }
+
+    public static let disabled = QuietHours(enabled: false, startMinute: 22 * 60, endMinute: 7 * 60)
+
+    /// Pure function, deliberately taking a `Calendar` and `Date` rather
+    /// than reading the system calendar itself — keeps it testable without
+    /// a time-zone-dependent environment.
+    public func isActive(at date: Date, calendar: Calendar = .current) -> Bool {
+        guard enabled else { return false }
+        let components = calendar.dateComponents([.hour, .minute], from: date)
+        let minuteOfDay = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        if startMinute == endMinute { return false } // a zero-length window is "never"
+        if startMinute < endMinute {
+            return minuteOfDay >= startMinute && minuteOfDay < endMinute
+        } else {
+            // Wraps past midnight, e.g. 22:00–07:00.
+            return minuteOfDay >= startMinute || minuteOfDay < endMinute
+        }
+    }
+}
+
+/// V15: per-app overrides for style and/or sensitivity (F-STY-6). Any
+/// `nil` field falls back to the global setting — this is additive, never
+/// a full replacement of `Settings`.
+public struct AppOverride: Codable, Equatable {
+    public var style: NudgeStyle?
+    public var preset: SensitivityPreset?
+    public var disabled: Bool // fully silences this app, distinct from the exempt list so it can be toggled without losing the rest of the override
+
+    public init(style: NudgeStyle? = nil, preset: SensitivityPreset? = nil, disabled: Bool = false) {
+        self.style = style
+        self.preset = preset
+        self.disabled = disabled
+    }
+}
+
 public struct Settings: Codable {
     public var preset: SensitivityPreset
     public var sensitivity: SensitivitySettings
@@ -216,11 +273,25 @@ public struct Settings: Codable {
     public var correctionWindowSeconds: TimeInterval // F-DICT-5, default 60
     public var abandonWindowSeconds: TimeInterval // fixed 8s abort window (F-RUN-2), exposed for tests
     public var lastCharRecencySeconds: TimeInterval // F-TRG-1.3, default 1.5
-    public var globallyPaused: Bool
-    public var quietHoursActive: Bool
+    /// V7: replaces the old plain `globallyPaused: Bool`. `nil` = not
+    /// paused; a date = paused until then. A pause menu with fixed options
+    /// (30 min / 2 h / heute / bis auf Weiteres) and the emergency hotkey
+    /// both just set this to a computed date — one mechanism for both.
+    public var pausedUntil: Date?
+    public var quietHours: QuietHours
     public var muteWhenSystemMuted: Bool
     public var targetDictationShare: Double // F-ADP-2, default 0.6
     public var exemptBundleIDs: Set<String>
+    /// V5: "in dieser App heute nicht mehr" / "in dieser App nie mehr"
+    /// resolve to a snooze-until date per bundle ID — nie mehr is
+    /// represented as `.distantFuture`, which also makes it show up
+    /// exactly like a long snooze everywhere else in the logic.
+    public var snoozedUntil: [String: Date]
+    /// V11: AI-chat contexts get a lower effective threshold. See `Context.isAIChatContext`.
+    public var aiChatBundleIDs: Set<String>
+    public var aiChatThresholdMultiplier: Double // < 1.0 lowers the bar; 0.5 default
+    /// V15: per-app style/sensitivity overrides (F-STY-6).
+    public var perAppOverrides: [String: AppOverride]
 
     public static let `default` = Settings(
         preset: .normal,
@@ -230,11 +301,15 @@ public struct Settings: Codable {
         correctionWindowSeconds: 60,
         abandonWindowSeconds: 8,
         lastCharRecencySeconds: 1.5,
-        globallyPaused: false,
-        quietHoursActive: false,
+        pausedUntil: nil,
+        quietHours: .disabled,
         muteWhenSystemMuted: true,
         targetDictationShare: 0.6,
-        exemptBundleIDs: Settings.defaultExemptBundleIDs
+        exemptBundleIDs: Settings.defaultExemptBundleIDs,
+        snoozedUntil: [:],
+        aiChatBundleIDs: Settings.defaultAIChatBundleIDs,
+        aiChatThresholdMultiplier: 0.5,
+        perAppOverrides: [:]
     )
 
     public static let defaultExemptBundleIDs: Set<String> = [
@@ -245,12 +320,32 @@ public struct Settings: Codable {
         "com.agilebits.onepassword7", "com.1password.1password",
         "com.bitwarden.desktop", "com.apple.keychainaccess"
     ]
+
+    /// V11: known AI-chat surfaces. Deliberately narrow — an IDE with a
+    /// chat sidebar (Cursor, VS Code+Copilot) is already on the exempt
+    /// list above for its normal editing use, so it's left out here too
+    /// rather than trying to distinguish "typing code" from "typing a
+    /// prompt" within the same app, which the sensing layer cannot do.
+    public static let defaultAIChatBundleIDs: Set<String> = [
+        "com.anthropic.claudefordesktop",
+        "com.openai.chat",
+        "ai.perplexity.mac",
+    ]
+
+    /// Resolves the effective override for one app, or `nil` if none is
+    /// set — callers fall back to the global settings in that case.
+    public func override(for bundleID: String) -> AppOverride? {
+        perAppOverrides[bundleID]
+    }
 }
 
 // MARK: - Trigger decision (F-TRG, F-BLK)
 
 public enum BlockReason: String, Codable {
-    case globallyPausedOrQuietHours
+    case paused              // V7: was `globallyPausedOrQuietHours`, split for clearer diagnostics (V17)
+    case quietHours          // V3
+    case appSnoozed          // V5
+    case appDisabledByOverride // V15
     case secureInput
     case exemptApp
     case dictationCooldown
@@ -263,6 +358,30 @@ public enum BlockReason: String, Codable {
     case belowThreshold
     case alreadyNudgedInRun
     case notRecentEnough
+
+    /// Human-readable German sentence for the diagnostics view (V17) and
+    /// for the log — one place that knows how to phrase every reason,
+    /// instead of scattering ad-hoc strings across the UI layer.
+    public var explanation: String {
+        switch self {
+        case .paused: return "TalkRemind ist pausiert"
+        case .quietHours: return "Ruhezeit ist aktiv"
+        case .appSnoozed: return "Diese App wurde vom Nutzer stummgeschaltet"
+        case .appDisabledByOverride: return "Diese App ist per App-Einstellung abgeschaltet"
+        case .secureInput: return "Passwortfeld aktiv"
+        case .exemptApp: return "App ist auf der Ausnahmeliste"
+        case .dictationCooldown: return "Kürzlich diktiert — Ruhezeit läuft noch"
+        case .correctionWindow: return "Nachkorrektur eines Diktats"
+        case .conferenceOrPresentation: return "Konferenz- oder Präsentationsmodus aktiv"
+        case .systemMutedAndQuiet: return "System ist stummgeschaltet"
+        case .frequencyCap: return "Frequenzdeckel erreicht"
+        case .habituationDamped: return "Gewöhnungsschutz aktiv"
+        case .targetAlreadyMet: return "Tagesziel bereits erreicht"
+        case .belowThreshold: return "Zeichenschwelle noch nicht erreicht"
+        case .alreadyNudgedInRun: return "In diesem Tipplauf schon gezeigt"
+        case .notRecentEnough: return "Letzter Tastendruck liegt zu lange zurück"
+        }
+    }
 }
 
 public enum TriggerDecision: Equatable {

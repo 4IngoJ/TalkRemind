@@ -31,10 +31,10 @@ final class TriggerEvaluatorTests: XCTestCase {
         let now = Date()
         let run = makeRun(charCount: 999, startedAt: now.addingTimeInterval(-30), lastCharAt: now)
         var settings = Settings.default
-        settings.globallyPaused = true
+        settings.pausedUntil = now.addingTimeInterval(3600)
         let context = Context(bundleID: bundleID, secureInputActive: true) // even with secure input, paused wins as first check
         let decision = TriggerEvaluator.evaluate(run: run, context: context, history: NudgeHistory(), settings: settings, now: now)
-        XCTAssertEqual(decision, .silent(reason: .globallyPausedOrQuietHours))
+        XCTAssertEqual(decision, .silent(reason: .paused))
     }
 
     // MARK: F-TRG main trigger
@@ -245,5 +245,128 @@ final class TriggerEvaluatorTests: XCTestCase {
             lastSlowWriterNudgeAt: nil, now: now
         )
         XCTAssertEqual(decision, .silent(reason: .belowThreshold))
+    }
+
+    // MARK: V3 quiet hours
+
+    func testQuietHoursBlocksDuringTheWindow() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = calendar.date(bySettingHour: 23, minute: 0, second: 0, of: Date())!
+        let run = makeRun(charCount: 500, startedAt: now.addingTimeInterval(-20), lastCharAt: now)
+        var settings = Settings.default
+        settings.quietHours = QuietHours(enabled: true, startMinute: 22 * 60, endMinute: 7 * 60) // wraps midnight
+        let decision = TriggerEvaluator.evaluate(run: run, context: Context(bundleID: bundleID), history: NudgeHistory(), settings: settings, now: now)
+        XCTAssertEqual(decision, .silent(reason: .quietHours))
+    }
+
+    func testQuietHoursDoesNotBlockOutsideTheWindow() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+        let run = makeRun(charCount: 500, startedAt: now.addingTimeInterval(-20), lastCharAt: now)
+        var settings = Settings.default
+        settings.quietHours = QuietHours(enabled: true, startMinute: 22 * 60, endMinute: 7 * 60)
+        let decision = TriggerEvaluator.evaluate(run: run, context: Context(bundleID: bundleID), history: NudgeHistory(), settings: settings, now: now)
+        XCTAssertEqual(decision, .nudge(style: .notable, forcedBySlowWriter: false))
+    }
+
+    func testDisabledQuietHoursNeverBlock() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let now = calendar.date(bySettingHour: 23, minute: 0, second: 0, of: Date())!
+        let run = makeRun(charCount: 500, startedAt: now.addingTimeInterval(-20), lastCharAt: now)
+        var settings = Settings.default
+        settings.quietHours = QuietHours(enabled: false, startMinute: 22 * 60, endMinute: 7 * 60)
+        let decision = TriggerEvaluator.evaluate(run: run, context: Context(bundleID: bundleID), history: NudgeHistory(), settings: settings, now: now)
+        XCTAssertEqual(decision, .nudge(style: .notable, forcedBySlowWriter: false))
+    }
+
+    // MARK: V5 per-app snooze
+
+    func testAppSnoozedUntilFutureBlocksNudge() {
+        let now = Date()
+        let run = makeRun(charCount: 500, startedAt: now.addingTimeInterval(-20), lastCharAt: now)
+        var settings = Settings.default
+        settings.snoozedUntil[bundleID] = now.addingTimeInterval(1800)
+        let decision = TriggerEvaluator.evaluate(run: run, context: Context(bundleID: bundleID), history: NudgeHistory(), settings: settings, now: now)
+        XCTAssertEqual(decision, .silent(reason: .appSnoozed))
+    }
+
+    func testAppSnoozeExpiresAfterItsDate() {
+        let now = Date()
+        let run = makeRun(charCount: 500, startedAt: now.addingTimeInterval(-20), lastCharAt: now)
+        var settings = Settings.default
+        settings.snoozedUntil[bundleID] = now.addingTimeInterval(-1)
+        let decision = TriggerEvaluator.evaluate(run: run, context: Context(bundleID: bundleID), history: NudgeHistory(), settings: settings, now: now)
+        XCTAssertEqual(decision, .nudge(style: .notable, forcedBySlowWriter: false))
+    }
+
+    func testAppSnoozeDoesNotAffectOtherApps() {
+        let now = Date()
+        let run = makeRun(charCount: 500, startedAt: now.addingTimeInterval(-20), lastCharAt: now)
+        var settings = Settings.default
+        settings.snoozedUntil["com.other.App"] = now.addingTimeInterval(1800)
+        let decision = TriggerEvaluator.evaluate(run: run, context: Context(bundleID: bundleID), history: NudgeHistory(), settings: settings, now: now)
+        XCTAssertEqual(decision, .nudge(style: .notable, forcedBySlowWriter: false))
+    }
+
+    // MARK: V11 AI-chat threshold
+
+    func testAIChatContextLowersTheThreshold() {
+        let now = Date()
+        // 120 chars fails the normal 200 threshold but clears 200*0.5=100.
+        let run = makeRun(charCount: 120, startedAt: now.addingTimeInterval(-6), lastCharAt: now)
+        let context = Context(bundleID: bundleID, isAIChatContext: true)
+        let decision = TriggerEvaluator.evaluate(run: run, context: context, history: NudgeHistory(), settings: .default, now: now)
+        XCTAssertEqual(decision, .nudge(style: .notable, forcedBySlowWriter: false))
+    }
+
+    func testNonAIChatContextKeepsTheNormalThreshold() {
+        let now = Date()
+        let run = makeRun(charCount: 120, startedAt: now.addingTimeInterval(-6), lastCharAt: now)
+        let context = Context(bundleID: bundleID, isAIChatContext: false)
+        let decision = TriggerEvaluator.evaluate(run: run, context: context, history: NudgeHistory(), settings: .default, now: now)
+        XCTAssertEqual(decision, .silent(reason: .belowThreshold))
+    }
+
+    // MARK: V15 per-app overrides
+
+    func testPerAppOverrideCanDisableAnAppEntirely() {
+        let now = Date()
+        let run = makeRun(charCount: 999, startedAt: now.addingTimeInterval(-20), lastCharAt: now)
+        var settings = Settings.default
+        settings.perAppOverrides[bundleID] = AppOverride(disabled: true)
+        let decision = TriggerEvaluator.evaluate(run: run, context: Context(bundleID: bundleID), history: NudgeHistory(), settings: settings, now: now)
+        XCTAssertEqual(decision, .silent(reason: .appDisabledByOverride))
+    }
+
+    func testPerAppOverrideCanSwapTheStyle() {
+        let now = Date()
+        let run = makeRun(charCount: 500, startedAt: now.addingTimeInterval(-20), lastCharAt: now)
+        var settings = Settings.default
+        settings.style = .notable
+        settings.perAppOverrides[bundleID] = AppOverride(style: .subtle)
+        let decision = TriggerEvaluator.evaluate(run: run, context: Context(bundleID: bundleID), history: NudgeHistory(), settings: settings, now: now)
+        XCTAssertEqual(decision, .nudge(style: .subtle, forcedBySlowWriter: false))
+    }
+
+    func testPerAppOverrideCanSwapTheSensitivityPreset() {
+        let now = Date()
+        // 80 chars fails the global "normal" threshold (200) but clears "strict" (60).
+        let run = makeRun(charCount: 80, startedAt: now.addingTimeInterval(-4), lastCharAt: now)
+        var settings = Settings.default
+        settings.perAppOverrides[bundleID] = AppOverride(preset: .strict)
+        let decision = TriggerEvaluator.evaluate(run: run, context: Context(bundleID: bundleID), history: NudgeHistory(), settings: settings, now: now)
+        XCTAssertEqual(decision, .nudge(style: .notable, forcedBySlowWriter: false))
+    }
+
+    func testOverrideForOtherAppDoesNotAffectThisOne() {
+        let now = Date()
+        let run = makeRun(charCount: 500, startedAt: now.addingTimeInterval(-20), lastCharAt: now)
+        var settings = Settings.default
+        settings.perAppOverrides["com.other.App"] = AppOverride(disabled: true)
+        let decision = TriggerEvaluator.evaluate(run: run, context: Context(bundleID: bundleID), history: NudgeHistory(), settings: settings, now: now)
+        XCTAssertEqual(decision, .nudge(style: .notable, forcedBySlowWriter: false))
     }
 }
