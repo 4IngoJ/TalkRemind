@@ -4,6 +4,31 @@ Wird bei jedem nennenswerten Schritt aktualisiert. Neuester Eintrag oben.
 
 ---
 
+## 2026-09-15 (sechste Runde) — Design-Import umgesetzt: alle sechs Oberflächen
+
+Der zuvor blockierte Design-Import (`/design-login`, siehe letzter Eintrag) war inzwischen erledigt; dieser Durchlauf hat das importierte Claude-Design-Projekt (`claude.ai/design/p/f8ac4890-006c-41f5-984c-fa882739efed`, lokal unter [docs/design-import/](design-import/) gesichert) vollständig in AppKit-Code übersetzt, in der im Briefing vorgegebenen Reihenfolge:
+
+- **Design-Tokens** ([DesignTokens.swift](../Sources/TalkRemind/DesignTokens.swift)) — die eine feste Akzentfarbe des Redesigns plus Status-Farben, aus oklch in sRGB übersetzt (händisch abgeschätzt, macOS 14 kennt kein oklch). Additiv: die bestehenden semantischen Systemfarben bleiben überall sonst unverändert.
+- **Hinweis** — echtes Mikrofon-Icon plus Hotkey-Badge statt Emoji-Präfix, dazu die zuvor fehlende "esc"-Andeutung.
+- **Statistik-Popover** — komplett neu: Zeitersparnis-Kopfzahl zuerst, Diktat-Anteil als Balken, 7-Tage-Wochenverlauf (neue `Database.dailyBreakdown(days:)`-Abfrage, zwei neue Tests), Serie-Badge, Link zu den Einstellungen. Kein Link zum "Wochenrückblick" — dieses Fenster (V14) existiert noch nicht, und nichts wird vorgetäuscht, was es nicht gibt.
+- **Einstellungsfenster** — von einer 400×720 gestapelten Spalte auf eine Seitenleiste mit sechs Kategorien umgestellt (760×580), nach demselben Container-Tausch-Muster, das das Onboarding schon für seine Seiten nutzt. Hinweisstil ist jetzt eine echte Radio-Gruppe mit "Vorschau ansehen"; die Ausnahmeliste hat einen App-Auswähler (laufende Apps) statt eines Freitextfelds für Bundle-IDs.
+- **Onboarding** — vier Fortschrittspunkte zwischen Zurück/Weiter ergänzt.
+- **Menüleistensymbol** — V12 (Tagesring), in der vierten Runde bewusst auf den Design-Pass verschoben, ist jetzt gebaut: ein selbst gezeichnetes `NSImage` zeigt einen dünnen Ring um das Mikrofon-Symbol, gefüllt nach dem heutigen Diktat-Anteil, flach bei fehlender Berechtigung oder Pause. Ein 60-Sekunden-Timer hält ihn aktuell.
+- **Diagnoseansicht** — zweigeteilt: ein neuer In-Memory-Ringpuffer (`RunCoordinator.recentTriggerChecks`, letzte 50 Prüfungen) füllt eine lesbare Tabelle oberhalb des unveränderten rohen Log-Tails.
+
+**97 Tests grün** (2 neue: `dailyBreakdown`). Jede Etappe einzeln committet, mit `swift build`/`swift test`/`swift run` nach jeder Änderung geprüft — die App startet und läuft in allen sechs Fällen fehlerfrei, ohne neue Log-Fehler.
+
+**Nicht live sichtgeprüft:** Die automatisierte GUI-Kontrolle wurde für diese Sitzung nicht freigegeben (Vollbild-Zugriff abgelehnt), und `TalkRemind` läuft ohne echtes App-Bundle nur als Menüleisten-Prozess ohne Dock-Fenster — dafür haben die verfügbaren Automatisierungswerkzeuge keinen verlässlichen Zugriff. Pixelgenaue Prüfung (Layout, Farben in hell/dunkel, der Ring-Bogenwinkel, die Seitenleisten-Interaktion) steht als Live-Check am Gerät noch aus, genau wie es das PRD für UI-Änderungen verlangt.
+
+**Ein unabhängiger Fund, nicht Teil dieses Auftrags:** `CalibrationPolicyTests.testHeavyTyperGetsAStricterSuggestionThanLightTyper` ist zeitabhängig (Mitternachts-Überlauf bei `Date()`-Offsets) und schlägt zu bestimmten Tageszeiten fehl — bestätigt auch auf dem Stand vor dieser Runde, also nicht durch diese Änderungen verursacht. Als separate Aufgabe ausgelagert statt hier nebenbei mitbehoben.
+
+### Bewusst nicht angefasst
+
+- **App-Icon (`.icns`)** — Briefing und Mockup markieren es beide als Platzhalter; es gibt keinen Icon-Entwurf zum Importieren.
+- **Lizenzstatus im Allgemein-Bereich** — das Mockup zeigt eine Badge dafür, aber es gibt noch kein Lizenzierungssystem im Code (Bauplan-Etappe 6 nicht begonnen).
+
+---
+
 ## 2026-09-15 (fünfte Runde) — F-TRG-2 (Slow-Writer-Auslöser) verdrahtet
 
 Der in der letzten Runde festgehaltene Fund ist jetzt behoben: `TriggerEvaluator.evaluateSlowWriter` war fertig codiert und getestet, wurde aber von `RunCoordinator` nirgends aufgerufen. Ein Nutzer, der stetig, aber nie in einem langen Zug tippt, wurde dadurch nie erkannt.
