@@ -23,6 +23,9 @@ final class OnboardingWindowController: NSWindowController {
     private var testAudioProbe: AudioProbe?
     private var testTimer: Timer?
     private var testDeadline: Date?
+    private var testStartedAt: Date?
+    private var detectedAppConfirmationLabel: NSTextField?
+    private var revealAppPickerButton: NSButton?
 
     // Step 4 state
     private var selectedStyle: NudgeStyle = .notable
@@ -206,7 +209,6 @@ final class OnboardingWindowController: NSWindowController {
         body.font = .systemFont(ofSize: 13)
         view.addSubview(body)
 
-        appPopup.frame = NSRect(x: 20, y: 155, width: 300, height: 26)
         for app in catalog.apps {
             let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleId) != nil
             appPopup.addItem(withTitle: installed ? "\(app.displayName) (installiert)" : app.displayName)
@@ -214,9 +216,29 @@ final class OnboardingWindowController: NSWindowController {
         if appPopup.numberOfItems == 0 {
             appPopup.addItem(withTitle: "Apple Diktat")
         }
-        // Preselect the first installed app, if any.
-        if let installedIndex = catalog.apps.firstIndex(where: { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleId) != nil }) {
-            appPopup.selectItem(at: installedIndex)
+        let installedIndices = catalog.apps.indices.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: catalog.apps[$0].bundleId) != nil }
+        if let firstInstalled = installedIndices.first {
+            appPopup.selectItem(at: firstInstalled)
+        }
+
+        // V9: with exactly one dictation app installed, don't make the
+        // user pick from a list of eleven — just say what was found and
+        // offer a way to change it, collapsed by default.
+        appPopup.frame = NSRect(x: 20, y: 155, width: 300, height: 26)
+        if installedIndices.count == 1 {
+            let confirmedLabel = NSTextField(labelWithString: "✓ \(catalog.apps[installedIndices[0]].displayName) erkannt")
+            confirmedLabel.font = .systemFont(ofSize: 13, weight: .medium)
+            confirmedLabel.frame = NSRect(x: 20, y: 158, width: 260, height: 20)
+            view.addSubview(confirmedLabel)
+            detectedAppConfirmationLabel = confirmedLabel
+
+            let changeButton = NSButton(title: "Andere App wählen", target: self, action: #selector(revealAppPicker))
+            changeButton.bezelStyle = .inline
+            changeButton.frame = NSRect(x: 285, y: 155, width: 135, height: 24)
+            view.addSubview(changeButton)
+            revealAppPickerButton = changeButton
+
+            appPopup.isHidden = true
         }
         view.addSubview(appPopup)
 
@@ -233,13 +255,21 @@ final class OnboardingWindowController: NSWindowController {
         return view
     }
 
+    @objc private func revealAppPicker() {
+        appPopup.isHidden = false
+        detectedAppConfirmationLabel?.isHidden = true
+        revealAppPickerButton?.isHidden = true
+    }
+
     @objc private func startDictationTest() {
         guard let entry = catalog.apps[safe: appPopup.indexOfSelectedItem] else { return }
         stopDictationTest()
 
         let probe = AudioProbe()
         testAudioProbe = probe
-        testDeadline = Date().addingTimeInterval(20)
+        let startedAt = Date()
+        testStartedAt = startedAt
+        testDeadline = startedAt.addingTimeInterval(20)
         testResultLabel.textColor = .secondaryLabelColor
         testResultLabel.stringValue = "Läuft… diktiere jetzt kurz etwas mit \(entry.displayName)."
 
@@ -249,8 +279,9 @@ final class OnboardingWindowController: NSWindowController {
 
             let holders = probe.currentInputProcesses().compactMap(\.bundleID)
             if holders.contains(entry.bundleId) {
-                TLog.notice(.dictation, "onboarding test: confirmed via Tier-3 mic occupancy", fields: ["app": entry.bundleId])
-                self.testResultLabel.stringValue = "✓ Erkannt — \(entry.displayName) hat gerade das Mikrofon belegt (Stufe 3 bestätigt)."
+                let elapsed = Date().timeIntervalSince(startedAt)
+                TLog.notice(.dictation, "onboarding test: confirmed via Tier-3 mic occupancy", fields: ["app": entry.bundleId, "elapsedSeconds": String(format: "%.1f", elapsed)])
+                self.testResultLabel.stringValue = Self.successMessage(appName: entry.displayName, elapsedSeconds: elapsed)
                 self.testResultLabel.textColor = .systemGreen
                 self.stopDictationTest()
                 return
@@ -265,11 +296,27 @@ final class OnboardingWindowController: NSWindowController {
         }
     }
 
+    /// V10: turn a bare "erkannt" into a first, real success moment — the
+    /// numbers are estimates (we only observe how long the microphone was
+    /// held, not a transcript), so they're labeled as such rather than
+    /// presented as measured fact. Speaking-rate and typing-rate constants
+    /// are literature defaults (erkennungsdynamik.md / Stanford 2016);
+    /// F-STAT-2 replaces both with the person's own measured speeds once
+    /// enough real usage exists.
+    private static func successMessage(appName: String, elapsedSeconds: TimeInterval) -> String {
+        let assumedSpeakingWordsPerSecond = 2.3 // ~140 wpm
+        let assumedTypingWordsPerSecond = 0.67  // ~40 wpm
+        let estimatedWords = max(1, Int((elapsedSeconds * assumedSpeakingWordsPerSecond).rounded()))
+        let typingSeconds = Double(estimatedWords) / assumedTypingWordsPerSecond
+        return "✓ Erkannt — \(appName) hat das Mikrofon \(String(format: "%.0f", elapsedSeconds))s belegt, geschätzt \(estimatedWords) Wörter. Getippt hättest du dafür schätzungsweise \(String(format: "%.0f", typingSeconds))s gebraucht."
+    }
+
     private func stopDictationTest() {
         testTimer?.invalidate()
         testTimer = nil
         testAudioProbe = nil
         testDeadline = nil
+        testStartedAt = nil
     }
 
     // MARK: - Page 4: Style (F-ONB-1 step 4)
