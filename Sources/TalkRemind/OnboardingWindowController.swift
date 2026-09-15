@@ -117,6 +117,9 @@ final class OnboardingWindowController: NSWindowController {
             Preferences.chosenDictationAppHotkeyHint = catalog.apps[safe: appPopup.indexOfSelectedItem]?.defaultHotkeyHint ?? "deine Diktier-App"
         }
         Preferences.chosenStyle = selectedStyle
+        if LaunchAtLogin.isAvailable {
+            LaunchAtLogin.setEnabled(launchAtLoginCheckbox.state == .on)
+        }
         Preferences.onboardingCompleted = true
         TLog.notice(.app, "onboarding completed", fields: [
             "chosenApp": Preferences.chosenDictationAppBundleID ?? "none",
@@ -306,10 +309,25 @@ final class OnboardingWindowController: NSWindowController {
             y -= 30
         }
         styleRadioButtons = buttons
+
+        // V2: suggested on by default — a background app that needs to be
+        // started by hand after every restart won't be running when it
+        // matters most.
+        launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Bei Anmeldung starten", target: nil, action: nil)
+        launchAtLoginCheckbox.frame = NSRect(x: 20, y: 20, width: 250, height: 20)
+        launchAtLoginCheckbox.state = .on
+        launchAtLoginCheckbox.isEnabled = LaunchAtLogin.isAvailable
+        if !LaunchAtLogin.isAvailable {
+            launchAtLoginCheckbox.state = .off
+            launchAtLoginCheckbox.title = "Bei Anmeldung starten (nur in signierter App)"
+        }
+        view.addSubview(launchAtLoginCheckbox)
+
         return view
     }
 
     private var styleRadioButtons: [NSButton] = []
+    private var launchAtLoginCheckbox = NSButton(checkboxWithTitle: "", target: nil, action: nil)
 
     @objc private func styleRadioChanged(_ sender: NSButton) {
         styleRadioButtons.forEach { $0.state = ($0 == sender) ? .on : .off }

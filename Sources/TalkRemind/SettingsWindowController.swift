@@ -17,6 +17,10 @@ final class SettingsWindowController: NSWindowController {
     private let simulatorResultLabel = NSTextField(wrappingLabelWithString: "")
     private let exemptTableView = NSTableView()
     private let addExemptField = NSTextField()
+    private let launchAtLoginCheckbox = NSButton(checkboxWithTitle: "Bei Anmeldung starten", target: nil, action: nil)
+    private let quietHoursCheckbox = NSButton(checkboxWithTitle: "Ruhezeiten aktiv", target: nil, action: nil)
+    private let quietHoursStartField = NSTextField()
+    private let quietHoursEndField = NSTextField()
 
     private let presetOrder: [SensitivityPreset] = [.relaxed, .normal, .vigilant, .strict]
     private var exemptListSorted: [String] { settings.exemptBundleIDs.sorted() }
@@ -27,7 +31,7 @@ final class SettingsWindowController: NSWindowController {
         self.onSettingsChanged = onSettingsChanged
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 620),
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 720),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -49,7 +53,66 @@ final class SettingsWindowController: NSWindowController {
 
     private func buildUI() {
         guard let content = window?.contentView else { return }
-        var y = 580
+        var y = 680
+
+        func addSectionTitleTop(_ text: String) {
+            let label = NSTextField(labelWithString: text)
+            label.font = .boldSystemFont(ofSize: 13)
+            label.frame = NSRect(x: 20, y: y, width: 360, height: 20)
+            content.addSubview(label)
+            y -= 26
+        }
+
+        // V2 — start at login.
+        addSectionTitleTop("Allgemein")
+        launchAtLoginCheckbox.frame = NSRect(x: 20, y: y, width: 300, height: 20)
+        launchAtLoginCheckbox.target = self
+        launchAtLoginCheckbox.action = #selector(launchAtLoginChanged)
+        launchAtLoginCheckbox.state = LaunchAtLogin.isEnabled ? .on : .off
+        launchAtLoginCheckbox.isEnabled = LaunchAtLogin.isAvailable
+        content.addSubview(launchAtLoginCheckbox)
+        if !LaunchAtLogin.isAvailable {
+            let hint = NSTextField(labelWithString: "Nur in einer signierten App verfügbar, nicht in diesem Entwicklungsbuild.")
+            hint.font = .systemFont(ofSize: 10)
+            hint.textColor = .secondaryLabelColor
+            hint.frame = NSRect(x: 40, y: y - 16, width: 320, height: 14)
+            content.addSubview(hint)
+            y -= 16
+        }
+        y -= 30
+
+        // V3 — quiet hours.
+        quietHoursCheckbox.frame = NSRect(x: 20, y: y, width: 200, height: 20)
+        quietHoursCheckbox.target = self
+        quietHoursCheckbox.action = #selector(quietHoursChanged)
+        quietHoursCheckbox.state = settings.quietHours.enabled ? .on : .off
+        content.addSubview(quietHoursCheckbox)
+        y -= 26
+
+        let fromLabel = NSTextField(labelWithString: "von")
+        fromLabel.frame = NSRect(x: 20, y: y, width: 30, height: 22)
+        content.addSubview(fromLabel)
+        quietHoursStartField.frame = NSRect(x: 50, y: y, width: 60, height: 22)
+        quietHoursStartField.stringValue = Self.formatMinuteOfDay(settings.quietHours.startMinute)
+        quietHoursStartField.target = self
+        quietHoursStartField.action = #selector(quietHoursTimesChanged)
+        content.addSubview(quietHoursStartField)
+
+        let toLabel = NSTextField(labelWithString: "bis")
+        toLabel.frame = NSRect(x: 120, y: y, width: 25, height: 22)
+        content.addSubview(toLabel)
+        quietHoursEndField.frame = NSRect(x: 150, y: y, width: 60, height: 22)
+        quietHoursEndField.stringValue = Self.formatMinuteOfDay(settings.quietHours.endMinute)
+        quietHoursEndField.target = self
+        quietHoursEndField.action = #selector(quietHoursTimesChanged)
+        content.addSubview(quietHoursEndField)
+
+        let formatHint = NSTextField(labelWithString: "Format HH:MM, z. B. 22:00")
+        formatHint.font = .systemFont(ofSize: 10)
+        formatHint.textColor = .secondaryLabelColor
+        formatHint.frame = NSRect(x: 220, y: y + 2, width: 160, height: 18)
+        content.addSubview(formatHint)
+        y -= 40
 
         func addSectionTitle(_ text: String) {
             let label = NSTextField(labelWithString: text)
@@ -141,6 +204,50 @@ final class SettingsWindowController: NSWindowController {
     }
 
     // MARK: - Sensitivity / style
+
+    // MARK: - General (V2 launch at login, V3 quiet hours)
+
+    @objc private func launchAtLoginChanged() {
+        let enabled = launchAtLoginCheckbox.state == .on
+        let succeeded = LaunchAtLogin.setEnabled(enabled)
+        if !succeeded {
+            launchAtLoginCheckbox.state = enabled ? .off : .on // revert the checkbox to match reality
+        }
+    }
+
+    @objc private func quietHoursChanged() {
+        settings.quietHours.enabled = quietHoursCheckbox.state == .on
+        onSettingsChanged(settings)
+        TLog.notice(.settings, "quiet hours toggled", fields: ["enabled": String(settings.quietHours.enabled)])
+    }
+
+    @objc private func quietHoursTimesChanged() {
+        if let start = Self.parseMinuteOfDay(quietHoursStartField.stringValue) {
+            settings.quietHours.startMinute = start
+        } else {
+            quietHoursStartField.stringValue = Self.formatMinuteOfDay(settings.quietHours.startMinute)
+        }
+        if let end = Self.parseMinuteOfDay(quietHoursEndField.stringValue) {
+            settings.quietHours.endMinute = end
+        } else {
+            quietHoursEndField.stringValue = Self.formatMinuteOfDay(settings.quietHours.endMinute)
+        }
+        onSettingsChanged(settings)
+        TLog.notice(.settings, "quiet hours times changed", fields: [
+            "startMinute": String(settings.quietHours.startMinute), "endMinute": String(settings.quietHours.endMinute)
+        ])
+    }
+
+    private static func formatMinuteOfDay(_ minute: Int) -> String {
+        String(format: "%02d:%02d", minute / 60, minute % 60)
+    }
+
+    private static func parseMinuteOfDay(_ text: String) -> Int? {
+        let parts = text.split(separator: ":")
+        guard parts.count == 2, let hour = Int(parts[0]), let minute = Int(parts[1]),
+              (0...23).contains(hour), (0...59).contains(minute) else { return nil }
+        return hour * 60 + minute
+    }
 
     @objc private func sensitivityChanged() {
         let index = Int(sensitivitySlider.doubleValue.rounded())
