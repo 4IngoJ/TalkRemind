@@ -15,6 +15,7 @@ final class RunCoordinator {
     private var keystrokeTap: KeystrokeTap!
     private let focusProbe = FocusProbe()
     private let audioProbe = AudioProbe()
+    private let conferenceProbe: ConferenceContextProbe
     private let dictationDetector: DictationDetector
     private let catalog: DictationAppsCatalog
 
@@ -58,6 +59,7 @@ final class RunCoordinator {
 
         catalog = Self.loadCatalog()
         dictationDetector = DictationDetector(catalog: catalog, audioProbe: audioProbe)
+        conferenceProbe = ConferenceContextProbe(audioProbe: audioProbe)
         settings.style = Preferences.chosenStyle
 
         keystrokeTap = KeystrokeTap(currentBundleIDProvider: { [weak self] in self?.currentBundleID ?? "unknown" })
@@ -225,8 +227,8 @@ final class RunCoordinator {
             fieldKind: snapshot.fieldKind,
             secureInputActive: snapshot.secureInputActive,
             isExemptApp: settings.exemptBundleIDs.contains(bundleID),
-            microphoneHeldByConferenceApp: false, // conference-app detection lands alongside full AudioProbe integration
-            presentationOrScreenShareActive: false,
+            microphoneHeldByConferenceApp: conferenceProbe.isConferenceAppHoldingMicrophone(),
+            presentationOrScreenShareActive: conferenceProbe.isScreenBeingCapturedOrMirrored(),
             systemMuted: false
         )
 
