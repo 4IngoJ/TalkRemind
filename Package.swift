@@ -1,0 +1,46 @@
+// swift-tools-version: 5.10
+import PackageDescription
+
+let package = Package(
+    name: "TalkRemind",
+    platforms: [
+        .macOS(.v14)
+    ],
+    products: [
+        .executable(name: "TalkRemind", targets: ["TalkRemind"])
+    ],
+    targets: [
+        // Pure logic: state machines, trigger/block decisions, adaptive policy.
+        // No AppKit, no system frameworks — fully unit-testable without a running app.
+        .target(
+            name: "TalkRemindCore",
+            path: "Sources/TalkRemindCore"
+        ),
+        // OS-facing sensing layer: CGEventTap, Accessibility, CoreAudio.
+        .target(
+            name: "TalkRemindSensing",
+            dependencies: ["TalkRemindCore"],
+            path: "Sources/TalkRemindSensing",
+            linkerSettings: [
+                .linkedFramework("ApplicationServices"),
+                .linkedFramework("CoreAudio"),
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("Carbon")
+            ]
+        ),
+        // The app itself: menu bar UI, diagnostics window, wiring.
+        .executableTarget(
+            name: "TalkRemind",
+            dependencies: ["TalkRemindCore", "TalkRemindSensing"],
+            path: "Sources/TalkRemind",
+            resources: [
+                .copy("Resources/dictation-apps.json")
+            ]
+        ),
+        .testTarget(
+            name: "TalkRemindCoreTests",
+            dependencies: ["TalkRemindCore"],
+            path: "Tests/TalkRemindCoreTests"
+        )
+    ]
+)

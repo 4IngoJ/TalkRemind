@@ -1,0 +1,234 @@
+import AppKit
+import Foundation
+import TalkRemindCore
+import TalkRemindSensing
+
+/// Wires the sensing layer to the pure decision logic and back out to a
+/// nudge. This is the "Engine" layer from bauplan §2, collapsed into one
+/// coordinator for Etappe 1/2 — it will likely split into TriggerEvaluator-
+/// facing pieces once the diagnostics prove the pipeline out.
+///
+/// Everything this class does gets logged, per the user's ask: this is the
+/// mechanism that lets functioning and failure be recognized from the log
+/// file alone, without attaching a debugger or watching the screen.
+final class RunCoordinator {
+    private var keystrokeTap: KeystrokeTap!
+    private let focusProbe = FocusProbe()
+    private let audioProbe = AudioProbe()
+    private let dictationDetector: DictationDetector
+    private let catalog: DictationAppsCatalog
+
+    private var runMachines: [String: TypingRunMachine] = [:]
+    private var currentBundleID: String = "unknown"
+    private var settings = Settings.default
+    private var history = NudgeHistory()
+
+    private var tickTimer: Timer?
+    private var audioPollTimer: Timer?
+    private var charCountPollTimer: Timer?
+    private var lastKnownCharCount: [String: Int] = [:]
+
+    var onNudge: ((String, NudgeStyle, String) -> Void)?
+
+    init() {
+        if let url = Bundle.module.url(forResource: "dictation-apps", withExtension: "json") {
+            catalog = DictationAppsCatalog.load(from: url)
+        } else {
+            TLog.error(.dictation, "dictation-apps.json not found in bundle")
+            catalog = DictationAppsCatalog(apps: [])
+        }
+        dictationDetector = DictationDetector(catalog: catalog, audioProbe: audioProbe)
+
+        keystrokeTap = KeystrokeTap(currentBundleIDProvider: { [weak self] in self?.currentBundleID ?? "unknown" })
+        keystrokeTap.onKeystroke = { [weak self] classified in
+            self?.handleKeystroke(classified)
+        }
+        keystrokeTap.onTapReenabled = {
+            TLog.warning(.keystroke, "tap was re-enabled after being disabled by the system")
+        }
+
+        dictationDetector.onDictationDetected = { [weak self] event in
+            self?.handleDictationEvent(event)
+        }
+    }
+
+    func start() {
+        currentBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
+        TLog.info(.app, "run coordinator starting", fields: ["frontmostApp": currentBundleID, "knownDictationApps": String(catalog.apps.count)])
+
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(frontmostAppChanged),
+            name: NSWorkspace.didActivateApplicationNotification, object: nil
+        )
+
+        keystrokeTap.start()
+
+        let audioProcesses = audioProbe.currentInputProcesses()
+        TLog.info(.audio, "initial CoreAudio process-object probe", fields: [
+            "resolvableProcessCount": String(audioProcesses.count),
+            "note": "empty is normal if nothing currently holds audio input; check for OSStatus errors above if this stays empty while a dictation app is actively listening"
+        ])
+
+        tickTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        audioPollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            self?.pollAudio()
+        }
+        charCountPollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.pollCharCount()
+        }
+    }
+
+    func stop() {
+        keystrokeTap.stop()
+        tickTimer?.invalidate()
+        audioPollTimer?.invalidate()
+        charCountPollTimer?.invalidate()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+    }
+
+    @objc private func frontmostAppChanged(_ note: Notification) {
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
+        let newBundleID = app.bundleIdentifier ?? "unknown"
+        guard newBundleID != currentBundleID else { return }
+
+        TLog.debug(.focus, "frontmost app changed", fields: ["from": currentBundleID, "to": newBundleID])
+        let previous = currentBundleID
+        currentBundleID = newBundleID
+
+        if let machine = runMachines[previous] {
+            let output = machine.handle(.focusChanged(bundleID: newBundleID, fieldKind: .unknown, at: Date()))
+            logRunOutput(output, bundleID: previous)
+        }
+    }
+
+    private func machine(for bundleID: String) -> TypingRunMachine {
+        if let existing = runMachines[bundleID] { return existing }
+        let created = TypingRunMachine(
+            bundleID: bundleID,
+            pauseTolerance: settings.sensitivity.pauseTolerance,
+            abandonWindow: settings.abandonWindowSeconds
+        )
+        runMachines[bundleID] = created
+        return created
+    }
+
+    private func handleKeystroke(_ ks: ClassifiedKeystroke) {
+        let m = machine(for: ks.bundleID)
+        let output = m.handle(.keystroke(ks))
+        logRunOutput(output, bundleID: ks.bundleID)
+
+        if case .updated(let run) = output {
+            evaluateTrigger(run: run, bundleID: ks.bundleID)
+        } else if case .started(let run) = output {
+            evaluateTrigger(run: run, bundleID: ks.bundleID)
+        }
+    }
+
+    private func tick() {
+        for (bundleID, m) in runMachines {
+            let output = m.handle(.tick(at: Date()))
+            logRunOutput(output, bundleID: bundleID)
+        }
+    }
+
+    private func pollCharCount() {
+        let snapshot = focusProbe.snapshot(bundleID: currentBundleID)
+        guard let count = snapshot.numberOfCharacters else { return }
+        defer { lastKnownCharCount[currentBundleID] = count }
+
+        guard let previous = lastKnownCharCount[currentBundleID] else { return }
+        let delta = count - previous
+        if delta > 25 {
+            dictationDetector.evaluateCharCountJump(targetBundleID: currentBundleID, jumpSize: delta, now: Date())
+            // A jump this large ends whatever typing run was in progress (F-CNT-4/F-RUN-3).
+            if let m = runMachines[currentBundleID] {
+                let output = m.handle(.charCountJump(bundleID: currentBundleID, at: Date()))
+                logRunOutput(output, bundleID: currentBundleID)
+            }
+        } else if delta < -10 {
+            TLog.debug(.charcount, "large decrease (deletion or field change)", fields: ["bundleID": currentBundleID, "delta": String(delta)])
+        }
+
+        if snapshot.fieldKind != .unknown, let m = runMachines[currentBundleID] {
+            let output = m.handle(.focusChanged(bundleID: currentBundleID, fieldKind: snapshot.fieldKind, at: Date()))
+            logRunOutput(output, bundleID: currentBundleID)
+        }
+    }
+
+    private func pollAudio() {
+        dictationDetector.pollAudioOccupancy(targetBundleID: currentBundleID, now: Date())
+    }
+
+    private func handleDictationEvent(_ event: DictationEvent) {
+        history.lastDictationAt[event.targetBundleID] = event.at
+        TLog.notice(.dictation, "dictation event recorded", fields: [
+            "targetBundleID": event.targetBundleID, "tier": String(event.tier.rawValue),
+            "confidence": String(event.confidence), "estimatedWords": String(event.estimatedWords)
+        ])
+
+        // If a nudge was recently shown in this app, this dictation likely
+        // followed it — feeds the adaptive policy (F-ADP-4/F-ADP-1).
+        if let lastNudgeIndex = history.recentNudges.lastIndex(where: { $0.bundleID == event.targetBundleID && $0.followed == nil }) {
+            let elapsed = event.at.timeIntervalSince(history.recentNudges[lastNudgeIndex].at)
+            if elapsed <= 60 {
+                history.recentNudges[lastNudgeIndex].followed = true
+                AdaptivePolicy.updateHabituation(history: &history, nudgeFollowed: true)
+                TLog.info(.nudge, "nudge marked as followed", fields: ["bundleID": event.targetBundleID, "elapsedSeconds": String(elapsed)])
+            }
+        }
+    }
+
+    private func evaluateTrigger(run: TypingRun, bundleID: String) {
+        let snapshot = focusProbe.snapshot(bundleID: bundleID)
+        let context = Context(
+            bundleID: bundleID,
+            fieldKind: snapshot.fieldKind,
+            secureInputActive: snapshot.secureInputActive,
+            isExemptApp: settings.exemptBundleIDs.contains(bundleID),
+            microphoneHeldByConferenceApp: false, // conference-app detection lands alongside full AudioProbe integration
+            presentationOrScreenShareActive: false,
+            systemMuted: false
+        )
+
+        let decision = TriggerEvaluator.evaluate(run: run, context: context, history: history, settings: settings, now: Date())
+
+        switch decision {
+        case .silent(let reason):
+            TLog.debug(.trigger, "no nudge", fields: ["bundleID": bundleID, "reason": reason.rawValue, "charCount": String(run.charCount)])
+        case .nudge(let style, let forcedBySlowWriter):
+            fireNudge(bundleID: bundleID, style: style, run: run, forcedBySlowWriter: forcedBySlowWriter)
+        }
+    }
+
+    private func fireNudge(bundleID: String, style: NudgeStyle, run: TypingRun, forcedBySlowWriter: Bool) {
+        runMachines[bundleID]?.markNudgeShown()
+        history.recentNudges.append(NudgeRecord(at: Date(), bundleID: bundleID, style: style))
+
+        TLog.notice(.nudge, "NUDGE FIRED", fields: [
+            "bundleID": bundleID, "style": style.rawValue, "charCount": String(run.charCount),
+            "duration": String(format: "%.1f", run.duration), "forcedBySlowWriter": String(forcedBySlowWriter)
+        ])
+
+        // No onboarding flow yet (F-ONB lands in Etappe 5), so the hint
+        // falls back to a generic phrase until a "chosen" dictation app is
+        // configured. See docs/PROGRESS.md.
+        let hotkeyHint = "deine Diktier-App"
+
+        onNudge?(bundleID, style, hotkeyHint)
+    }
+
+    private func logRunOutput(_ output: RunOutput, bundleID: String) {
+        switch output {
+        case .started(let run):
+            TLog.debug(.run, "run started", fields: ["bundleID": bundleID, "runID": run.id.uuidString])
+        case .updated(let run):
+            TLog.debug(.run, "run updated", fields: ["bundleID": bundleID, "charCount": String(run.charCount), "state": run.state.rawValue])
+        case .ended(let run):
+            TLog.debug(.run, "run ended", fields: ["bundleID": bundleID, "charCount": String(run.charCount), "durationSeconds": String(format: "%.1f", run.duration)])
+        case .none:
+            break
+        }
+    }
+}

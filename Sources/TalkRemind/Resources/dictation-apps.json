@@ -1,0 +1,17 @@
+{
+  "apps": [
+    { "bundleId": "ai.wisprflow.app", "displayName": "Wispr Flow", "defaultHotkeyHint": "Fn zweimal drücken", "insertsVia": "unknown" },
+    { "bundleId": "com.superwhisper.app", "displayName": "superwhisper", "defaultHotkeyHint": "Fn", "insertsVia": "unknown" },
+    { "bundleId": "com.whispertranscribe.VoiceInk", "displayName": "VoiceInk", "defaultHotkeyHint": "Fn (konfigurierbar)", "insertsVia": "unknown" },
+    { "bundleId": "com.goodsnooze.MacWhisper", "displayName": "MacWhisper", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "com.FluidApp.app", "displayName": "FluidVoice", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "com.apple.SpeechRecognitionCore", "displayName": "Apple Diktat", "defaultHotkeyHint": "Fn Fn", "insertsVia": "accessibility" },
+    { "bundleId": "com.aquavoice.Aqua", "displayName": "Aqua Voice", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "com.voibe.app", "displayName": "Voibe", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "app.spokenly.mac", "displayName": "Spokenly", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "com.lispr.app", "displayName": "Lispr", "defaultHotkeyHint": "rechte Option-Taste halten", "insertsVia": "unknown" },
+    { "bundleId": "com.handy.app", "displayName": "Handy", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "so.hex.app", "displayName": "Hex", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" }
+  ],
+  "_note": "insertsVia ist 'unknown', bis Etappe 1 (detection-matrix.md) den tatsächlichen Einfügeweg je App ermittelt hat. Bundle-IDs sind Bestätigung durch Installation vorbehalten und teils aus öffentlichen Quellen geschätzt."
+}
