@@ -4,6 +4,44 @@ Wird bei jedem nennenswerten Schritt aktualisiert. Neuester Eintrag oben.
 
 ---
 
+## 2026-09-15 (vierte Runde) — Verbesserungskatalog umgesetzt (V1–V7, V9–V11, V13, V4, V15-Kern)
+
+Umsetzung von [docs/review-und-verbesserungen.md](review-und-verbesserungen.md). Alle Änderungen ohne UI-Prüfung am laufenden Gerät committet — der Nutzer arbeitet parallel am Mac, UI-Prüfung folgt separat.
+
+### Umgesetzt
+
+- **V1 Einstellungen persistieren** — der schwerwiegendste Fund aus dem Review. `SettingsStore` (Core) schreibt/liest JSON in Application Support, atomar, mit Rückfall auf Defaults bei defekter Datei. Dabei einen zweiten, subtileren Fehler *vor* dem Scharfwerden gefunden: die alte Onboarding-Stil-Übernahme hätte bei jedem Start die gespeicherten Einstellungen überschrieben. Jetzt nur beim allerersten Start ohne vorhandene `settings.json`.
+- **V2 Start bei Anmeldung** — `LaunchAtLogin` um `SMAppService.mainApp`, im Onboarding standardmäßig aktiviert vorgeschlagen, im Einstellungsfenster als Checkbox (deaktiviert mit Erklärung im unsignierten Entwicklungsbuild).
+- **V3 Ruhezeiten** — die tote `quietHoursActive`-Fahne aus dem Review ist jetzt `QuietHours` mit echter Zustandsfunktion (Mitternachts-Wraparound getestet) und einer Oberfläche im Einstellungsfenster.
+- **V4 Echtes App-Bundle** — `Scripts/build-app.sh` baut `TalkRemind.app` mit Bundle-ID, Info.plist, Platzhalter-Icon. Der Ressourcen-Bundle-Pfad wurde am tatsächlich generierten `resource_bundle_accessor.swift` verifiziert statt geraten (`Bundle.main.bundleURL`, nicht `Contents/Resources`). Das Icon selbst hatte einen Rendering-Fehler (Tint-Maskierung gegen bereits opaken Hintergrund füllte die Fläche komplett weiß), live per Vorschau gefunden und behoben.
+- **V5 Esc-Schlummern** — Esc während Merklich/Textfield sichtbar ist schläfert die App 30 Minuten, ein zweites Esc binnen 1,5s eskaliert auf "für heute". Bug dabei gefunden und behoben: ohne Bereinigung wäre der globale Esc-Monitor nach jedem Hinweis unbegrenzt aktiv geblieben und hätte einen späteren, unabhängigen Esc-Druck fälschlich als Schlummer-Befehl gewertet.
+- **V6 Linksklick zeigt Statistik direkt** — Rechtsklick (oder Ctrl-Klick) öffnet weiterhin das Menü.
+- **V7 Pausieren mit Zeitoptionen** — `Settings.pausedUntil` (eine Uhrzeit) ersetzt das alte `globallyPaused: Bool`, gemeinsam genutzt vom Notausgang und einem neuen Pausen-Untermenü (30 Min / 2 Std / bis heute Abend / bis morgen / bis auf Weiteres / Fortsetzen).
+- **V9 Onboarding verschlankt** — bei genau einer installierten Diktier-App eine Bestätigungszeile statt Auswahlliste.
+- **V10 Sofortiges Erfolgserlebnis** — der Diktat-Test im Onboarding rechnet jetzt Mikrofon-Dauer × Sprechgeschwindigkeit gegen geschätzte Tippzeit, als Schätzung gekennzeichnet.
+- **V11 KI-Chat-Schwelle** — `Context.isAIChatContext` senkt die Zeichenschwelle für Claude Desktop/ChatGPT/Perplexity (Standard: halbiert).
+- **V13 Echte Zeitersparnis** — `speed_samples` wurde seit Baubeginn nirgends befüllt (reine Blindstelle). Jetzt zeichnet `DictationDetector` bei jedem Stufe-3-Ereignis eine echte Mikrofon-Dauer auf, `RunCoordinator` schreibt echte (Wörter, Sekunden)-Paare für getippt und diktiert, `Database.timeSaved(...)` liefert `nil` unter der 2.000-Wörter-Schwelle statt einer unbelegten Zahl. Das Statistik-Popover zeigt "Diese Woche X Minuten gespart" als Überschrift.
+- **V15 (Kern)** — `Settings.perAppOverrides` (Stil/Empfindlichkeit/Deaktivierung je App) vollständig in `TriggerEvaluator` verdrahtet und getestet. Keine Oberfläche dafür gebaut — das Einstellungsfenster wird ohnehin bald neu gestaltet (siehe design-brief.md), eine weitere handgesetzte AppKit-Ansicht dafür wäre absehbar Wegwerfarbeit.
+
+**95 Tests, alle grün** (20 neue in dieser Runde: QuietHours, Snooze, KI-Schwelle, Overrides, SettingsStore, Zeitersparnis).
+
+### Bewusst nicht umgesetzt
+
+- **V8 Hotkey automatisch lernen** — verworfen, nicht nur verschoben. Um zu lernen, welche Tastenkombination ein Diktat auslöst, müsste `KeystrokeTap` den Keycode eines `modifierCombo`-Ereignisses aus der Klassifikationsfunktion herausreichen. Das steht im direkten Widerspruch zur härtesten Datenschutz-Invariante des Projekts (Models.swift: "keycode never leaves classify()"). Eine saubere Lösung bräuchte eine eigene Entwurfsrunde, die genau begründet, warum ein Shortcut-Keycode etwas anderes ist als ein Zeicheninhalt — nicht in dieser Runde nebenbei entschieden.
+- **V12 Menüleistensymbol mit Tagesring** — aufwendige eigene Core-Graphics-Zeichnung für eine Ansicht, die der Design-Pass ohnehin anfassen wird.
+- **V14 Wochenrückblick als Fenster** — die Benachrichtigung (F-STAT-3) existiert bereits; das Fenster ist eine Erweiterung, keine Korrektur, und wartet auf den Design-Pass.
+- **V16 Kalender-Erkennung** — im Verbesserungsdokument selbst als "optional, später" markiert.
+- **V17 Lesbare Diagnoseansicht** — bestehende Rohlog-Ansicht deckt die Funktion ab, nur nicht komfortabel; ebenfalls Design-Pass-Kandidat.
+- **V18–V20** — im Verbesserungsdokument selbst als "später" eingestuft.
+
+Ein zusätzlicher Fund, nicht aus dem Review-Dokument: **F-TRG-2 (Slow-Writer-Auslöser) ist im PRD spezifiziert und in `TriggerEvaluator.evaluateSlowWriter` implementiert und getestet — aber `RunCoordinator` ruft ihn nirgends auf.** Wer stetig, aber nie in einem langen Zug tippt, wird also nie erkannt. Nicht behoben in dieser Runde (bräuchte einen neuen rollierenden 5-Minuten-Zähler pro App in `RunCoordinator`), aber hier festgehalten, damit es nicht verloren geht.
+
+### Blockiert: Design-Import
+
+Der Auftrag, das Claude-Design-Projekt (`claude.ai/design/p/f8ac4890-...`) zu importieren, ließ sich nicht ausführen: Das dafür nötige `DesignSync`-Werkzeug verlangt eine Design-Autorisierung, die `/design-login` erteilt — und dieser Befehl läuft nicht in einer nicht-interaktiven Sitzung wie dieser. Um fortzufahren, entweder `/design-login` einmal in einer interaktiven Claude-Code-Sitzung auf diesem Rechner ausführen (die Autorisierung gilt danach auch hier), oder die Projektdateien direkt bereitstellen.
+
+---
+
 ## 2026-09-15 (dritte Runde) — Vier Hinweisstile, Onboarding, Datenschutz-Funktionen, ein echter Absturz behoben
 
 Diese Runde hat den größten Teil der verbliebenen PRD-Anforderungen umgesetzt. Reihenfolge unten spiegelt die Bauabfolge.
