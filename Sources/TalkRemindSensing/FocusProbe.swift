@@ -21,12 +21,29 @@ public final class FocusProbe {
         public let numberOfCharacters: Int?
         public let insertionPointBounds: CGRect?
         public let capturedAt: Date
+        /// True when the focused AX element differs from the one seen on
+        /// the previous successful capture — a field/document switch, not
+        /// the same field growing. F-CNT/Stufe 1 (erkennungsdynamik.md §3)
+        /// is specifically defined as "das fokussierte Element... springt":
+        /// a character-count comparison only means something when it's the
+        /// *same* element on both sides. Callers must not run jump
+        /// detection when this is true, or switching between two emails,
+        /// chat messages, or browser tabs reads as a multi-hundred-word
+        /// "dictation" the instant the new field has more text than the
+        /// old baseline happened to have.
+        public let focusChanged: Bool
     }
 
     private let queue = DispatchQueue(label: "com.talkremind.focusprobe", qos: .utility)
     private var cache: Snapshot?
     private let cacheLifetime: TimeInterval = 2.0
     private let systemWideElement = AXUIElementCreateSystemWide()
+    /// Identity of the focused element as of the last successful capture —
+    /// AXUIElement supports CFEqual, which is the only reliable way to
+    /// tell "still the same field" from "a different field that happens to
+    /// be focused now" (fieldKind/role alone can't: two AXTextAreas are
+    /// indistinguishable by role).
+    private var lastFocusedElement: AXUIElement?
 
     public init() {}
 
@@ -51,8 +68,9 @@ public final class FocusProbe {
         let secureInput = IsSecureEventInputEnabled()
 
         guard !secureInput, Permissions.isAccessibilityTrusted() else {
+            lastFocusedElement = nil
             return Snapshot(bundleID: bundleID, fieldKind: .unknown, secureInputActive: secureInput,
-                             numberOfCharacters: nil, insertionPointBounds: nil, capturedAt: Date())
+                             numberOfCharacters: nil, insertionPointBounds: nil, capturedAt: Date(), focusChanged: true)
         }
 
         var focusedElementRef: CFTypeRef?
@@ -60,11 +78,15 @@ public final class FocusProbe {
 
         guard focusResult == .success, let focusedElementRef, CFGetTypeID(focusedElementRef) == AXUIElementGetTypeID() else {
             TLog.debug(.focus, "no focused AX element resolvable", fields: ["bundleID": bundleID])
+            lastFocusedElement = nil
             return Snapshot(bundleID: bundleID, fieldKind: .unknown, secureInputActive: secureInput,
-                             numberOfCharacters: nil, insertionPointBounds: nil, capturedAt: Date())
+                             numberOfCharacters: nil, insertionPointBounds: nil, capturedAt: Date(), focusChanged: true)
         }
         // Safe: type-checked above via CFGetTypeID.
         let focusedElement = focusedElementRef as! AXUIElement
+
+        let focusChanged = lastFocusedElement.map { !CFEqual($0, focusedElement) } ?? true
+        lastFocusedElement = focusedElement
 
         let fieldKind = resolveFieldKind(focusedElement)
         let charCount = readCharacterCount(focusedElement)
@@ -75,11 +97,12 @@ public final class FocusProbe {
             "fieldKind": fieldKind.rawValue,
             "charCountAvailable": String(charCount != nil),
             "charCount": charCount.map(String.init) ?? "nil",
-            "caretBoundsAvailable": String(caretBounds != nil)
+            "caretBoundsAvailable": String(caretBounds != nil),
+            "focusChanged": String(focusChanged)
         ])
 
         return Snapshot(bundleID: bundleID, fieldKind: fieldKind, secureInputActive: secureInput,
-                         numberOfCharacters: charCount, insertionPointBounds: caretBounds, capturedAt: Date())
+                         numberOfCharacters: charCount, insertionPointBounds: caretBounds, capturedAt: Date(), focusChanged: focusChanged)
     }
 
     private func resolveFieldKind(_ element: AXUIElement) -> FieldKind {

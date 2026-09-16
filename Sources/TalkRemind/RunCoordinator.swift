@@ -306,7 +306,15 @@ final class RunCoordinator {
         guard let count = snapshot.numberOfCharacters else { return }
         defer { lastKnownCharCount[currentBundleID] = count }
 
-        guard let previous = lastKnownCharCount[currentBundleID] else { return }
+        // F-CNT/Stufe 1 only means something for the SAME focused element
+        // on both sides of the comparison (erkennungsdynamik.md §3: "das
+        // fokussierte Element... springt"). Without this guard, switching
+        // to a different email/chat message/browser tab reads as a
+        // multi-hundred-word "dictation" purely because the newly focused
+        // field happens to have more characters than the old baseline —
+        // confirmed live: a single Outlook focus change logged as an
+        // 854-word dictation event that never happened.
+        guard let previous = lastKnownCharCount[currentBundleID], !snapshot.focusChanged else { return }
         let delta = count - previous
         if delta > 25 {
             dictationDetector.evaluateCharCountJump(targetBundleID: currentBundleID, jumpSize: delta, now: Date())
