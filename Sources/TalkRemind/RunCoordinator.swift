@@ -58,9 +58,30 @@ final class RunCoordinator {
     private var lastSlowWriterNudgeAt: [String: Date] = [:]
     private static let slowWriterWindow: TimeInterval = 300
 
+    /// Refreshed on the existing 2s `pollAudio()` cadence rather than
+    /// queried fresh on every keystroke: `makeContext` used to call
+    /// `conferenceProbe.isConferenceAppHoldingMicrophone()` directly, which
+    /// enumerates CoreAudio's process list — up to several times a second
+    /// while typing (once from `evaluateTrigger`, once more from
+    /// `accumulateSlowWriter`, both per keystroke). This value changes on
+    /// the order of seconds (a call starting/ending), not per keystroke, so
+    /// polling it at typing speed bought nothing but battery.
+    private var cachedConferenceAppHoldingMic = false
     private var triggerLog: [TriggerCheckRecord] = []
     private static let triggerLogCap = 50
     var recentTriggerChecks: [TriggerCheckRecord] { triggerLog }
+
+    /// Root cause of 8k+ near-duplicate `nudges` rows observed live in one
+    /// session: `dictationCooldown`/`correctionWindow`/etc. are checked
+    /// before the char-threshold guard in `TriggerEvaluator`, so they
+    /// re-fire on *every* keystroke of a run for the whole cooldown window
+    /// — unlike `belowThreshold`/`notRecentEnough`/`alreadyNudgedInRun`,
+    /// which are already excluded below because they're keystroke-frequent
+    /// by nature. Logging only on a reason *transition* (not on every
+    /// keystroke that still has the same reason) fixes every current and
+    /// future block reason at once, not just the one that happened to spam
+    /// today.
+    private var lastLoggedSuppressionReason: [String: BlockReason] = [:]
 
     var onNudge: ((String, NudgeStyle, String, CGRect?) -> Void)?
     var onCalibrationSuggestion: ((CalibrationPolicy.Suggestion) -> Void)?
@@ -306,19 +327,20 @@ final class RunCoordinator {
         guard let count = snapshot.numberOfCharacters else { return }
         defer { lastKnownCharCount[currentBundleID] = count }
 
-        // F-CNT/Stufe 1 only means something for the SAME focused element
-        // on both sides of the comparison (erkennungsdynamik.md §3: "das
-        // fokussierte Element... springt"). Without this guard, switching
-        // to a different email/chat message/browser tab reads as a
-        // multi-hundred-word "dictation" purely because the newly focused
-        // field happens to have more characters than the old baseline —
-        // confirmed live: a single Outlook focus change logged as an
-        // 854-word dictation event that never happened.
+        // Only meaningful for the SAME focused element on both sides of the
+        // comparison (erkennungsdynamik.md §3). Without this guard,
+        // switching to a different email/chat message/browser tab reads as
+        // a multi-hundred-character jump purely because the newly focused
+        // field happens to have more characters than the old baseline.
         guard let previous = lastKnownCharCount[currentBundleID], !snapshot.focusChanged else { return }
         let delta = count - previous
         if delta > 25 {
-            dictationDetector.evaluateCharCountJump(targetBundleID: currentBundleID, jumpSize: delta, now: Date())
-            // A jump this large ends whatever typing run was in progress (F-CNT-4/F-RUN-3).
+            // Tier 1 (treating this jump as a *dictation* event) was
+            // removed — it couldn't distinguish real dictation from a
+            // manual paste or a text-expansion snippet, both of which
+            // produce the identical signal. This still ends the run
+            // (F-CNT-4/F-RUN-3): a paste-like jump isn't organic typing
+            // either way, so it shouldn't count toward "typed" stats.
             if let m = runMachines[currentBundleID] {
                 let output = m.handle(.charCountJump(bundleID: currentBundleID, at: Date()))
                 logRunOutput(output, bundleID: currentBundleID)
@@ -335,6 +357,7 @@ final class RunCoordinator {
 
     private func pollAudio() {
         dictationDetector.pollAudioOccupancy(targetBundleID: currentBundleID, now: Date())
+        cachedConferenceAppHoldingMic = conferenceProbe.isConferenceAppHoldingMicrophone()
     }
 
     private func handleDictationEvent(_ event: DictationEvent) {
@@ -372,7 +395,7 @@ final class RunCoordinator {
             fieldKind: snapshot.fieldKind,
             secureInputActive: snapshot.secureInputActive,
             isExemptApp: settings.exemptBundleIDs.contains(bundleID),
-            microphoneHeldByConferenceApp: conferenceProbe.isConferenceAppHoldingMicrophone(),
+            microphoneHeldByConferenceApp: cachedConferenceAppHoldingMic,
             presentationOrScreenShareActive: conferenceProbe.isScreenBeingCapturedOrMirrored(),
             systemMuted: false,
             isAIChatContext: settings.aiChatBundleIDs.contains(bundleID)
@@ -403,11 +426,17 @@ final class RunCoordinator {
             // table row) when the run actually met the trigger threshold —
             // otherwise every keystroke would write a "belowThreshold" row
             // and both the DB table and the on-screen table would be useless.
-            if reason != .belowThreshold && reason != .notRecentEnough && reason != .alreadyNudgedInRun {
+            // Beyond that, only log on a *transition* to this reason, not
+            // on every keystroke that still has the same one (see
+            // `lastLoggedSuppressionReason`'s doc comment).
+            if reason != .belowThreshold && reason != .notRecentEnough && reason != .alreadyNudgedInRun,
+               lastLoggedSuppressionReason[bundleID] != reason {
+                lastLoggedSuppressionReason[bundleID] = reason
                 database?.recordNudge(NudgeRecord(at: Date(), bundleID: bundleID, style: settings.style), suppressedBy: reason.rawValue)
                 recordTriggerCheck(bundleID: bundleID, charCount: run.charCount, result: "\(L10n.t(.diagnosticsNoNudgePrefix)): \(reason.rawValue)")
             }
         case .nudge(let style, let forcedBySlowWriter):
+            lastLoggedSuppressionReason[bundleID] = nil
             recordTriggerCheck(bundleID: bundleID, charCount: run.charCount, result: "\(L10n.t(.diagnosticsNudgeShownPrefix)): \(style.rawValue)")
             fireNudge(bundleID: bundleID, style: style, run: run, forcedBySlowWriter: forcedBySlowWriter, caretBounds: snapshot.insertionPointBounds)
         }

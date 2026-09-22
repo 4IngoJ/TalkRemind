@@ -213,14 +213,38 @@ public struct SensitivitySettings: Codable, Equatable {
     public var slowWriterDuration: TimeInterval
     public var minGapMinutes: Int
     public var dailyCap: Int
+    /// F-BLK-7's per-app-per-hour ceiling — was a hardcoded `2` in
+    /// `TriggerEvaluator.checkFrequencyCaps` until a conditioning-style
+    /// alpha-test workflow (a nudge on every ~10 typed words) needed it
+    /// much higher than any of the four fixed presets would ever want.
+    public var maxNudgesPerAppPerHour: Int
 
-    public init(charThreshold: Int, minDuration: TimeInterval, pauseTolerance: TimeInterval, slowWriterDuration: TimeInterval, minGapMinutes: Int, dailyCap: Int) {
+    public init(charThreshold: Int, minDuration: TimeInterval, pauseTolerance: TimeInterval, slowWriterDuration: TimeInterval, minGapMinutes: Int, dailyCap: Int, maxNudgesPerAppPerHour: Int = 2) {
         self.charThreshold = charThreshold
         self.minDuration = minDuration
         self.pauseTolerance = pauseTolerance
         self.slowWriterDuration = slowWriterDuration
         self.minGapMinutes = minGapMinutes
         self.dailyCap = dailyCap
+        self.maxNudgesPerAppPerHour = maxNudgesPerAppPerHour
+    }
+
+    /// Custom decoding so an existing `settings.json` from before this
+    /// field existed still loads — a missing key defaults to `2`, matching
+    /// the hardcoded value every user's settings file was already living
+    /// under. Without this, `SettingsStore.load()`'s decode would fail on
+    /// every pre-existing settings file and silently reset ALL settings
+    /// (exempt apps, style, everything) back to `.default`, not just this
+    /// one field.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        charThreshold = try container.decode(Int.self, forKey: .charThreshold)
+        minDuration = try container.decode(TimeInterval.self, forKey: .minDuration)
+        pauseTolerance = try container.decode(TimeInterval.self, forKey: .pauseTolerance)
+        slowWriterDuration = try container.decode(TimeInterval.self, forKey: .slowWriterDuration)
+        minGapMinutes = try container.decode(Int.self, forKey: .minGapMinutes)
+        dailyCap = try container.decode(Int.self, forKey: .dailyCap)
+        maxNudgesPerAppPerHour = try container.decodeIfPresent(Int.self, forKey: .maxNudgesPerAppPerHour) ?? 2
     }
 }
 

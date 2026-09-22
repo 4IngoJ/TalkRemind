@@ -24,31 +24,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP="/Applications/TalkRemind.app"
-IDENTITY="Developer ID Application: INGO WOLFGANG JURZ (4952CT778U)"
 KEYCHAIN_PROFILE="SideSchedule-Notarization"
-SPARKLE_VERSIONED="$APP/Contents/Frameworks/Sparkle.framework/Versions/B"
 
 if [ ! -d "$APP" ]; then
   echo "No app at $APP — run ./Scripts/install.sh first." >&2
   exit 1
 fi
 
-xattr -cr "$APP"
-
-sign() {
-  codesign --force --options runtime --timestamp --sign "$IDENTITY" "$1"
-}
-
-sign "$SPARKLE_VERSIONED/Autoupdate"
-sign "$SPARKLE_VERSIONED/XPCServices/Downloader.xpc"
-sign "$SPARKLE_VERSIONED/XPCServices/Installer.xpc"
-sign "$SPARKLE_VERSIONED/Updater.app"
-sign "$APP/Contents/Frameworks/Sparkle.framework"
-
-# TalkRemind needs no special entitlements (unlike Sideschedule's Calendar
-# access): Accessibility permission is TCC-gated by a System Settings
-# toggle, not a hardened-runtime entitlement, so a plain sign is enough.
-codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+./Scripts/sign.sh "$APP"
 
 echo "Verifying signature..."
 codesign --verify --deep --strict --verbose=2 "$APP"

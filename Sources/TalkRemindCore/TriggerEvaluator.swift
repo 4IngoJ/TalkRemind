@@ -194,7 +194,7 @@ public enum TriggerEvaluator {
 
         let hourAgo = now.addingTimeInterval(-3600)
         let perAppCount = history.recentNudges.filter { $0.bundleID == context.bundleID && $0.at >= hourAgo }.count
-        if perAppCount >= 2 {
+        if perAppCount >= sensitivity.maxNudgesPerAppPerHour {
             return .frequencyCap
         }
 

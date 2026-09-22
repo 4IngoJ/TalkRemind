@@ -74,6 +74,7 @@ enum L10n {
         case catSensitivity, catStyle, catApps, catQuiet, catData, catGeneral, catLicense
         case sensitivityRelaxed, sensitivityNormal, sensitivityVigilant, sensitivityStrict
         case sensitivityDescFormat
+        case wordThresholdLabelFormat, maxNudgesPerHourLabelFormat
         case replaySimulatorTitle, replaySimulatorNoData, replaySimulatorResultFormat, replaySimulatorAppsPrefix
         case previewStyleButton
         case exemptAppsCaption, exemptAppsRemove, exemptAppsAdd, exemptAppsNoneAvailable
@@ -183,6 +184,8 @@ enum L10n {
         .sensitivityVigilant: [.de: "Wachsam", .en: "Vigilant", .fr: "Vigilant", .es: "Vigilante", .it: "Vigile", .pt: "Vigilante"],
         .sensitivityStrict: [.de: "Streng", .en: "Strict", .fr: "Strict", .es: "Estricto", .it: "Rigoroso", .pt: "Rigoroso"],
         .sensitivityDescFormat: [.de: "%@ — ab %d Zeichen, min. %ds, höchstens %d/Tag", .en: "%@ — from %d characters, min. %ds, at most %d/day", .fr: "%@ — à partir de %d caractères, min. %ds, au plus %d/jour", .es: "%@ — desde %d caracteres, mín. %ds, máx. %d/día", .it: "%@ — da %d caratteri, min. %ds, al massimo %d/giorno", .pt: "%@ — a partir de %d caracteres, mín. %ds, no máximo %d/dia"],
+        .wordThresholdLabelFormat: [.de: "Hinweis ab %d Wörtern", .en: "Nudge after %d words", .fr: "Rappel après %d mots", .es: "Aviso tras %d palabras", .it: "Promemoria dopo %d parole", .pt: "Aviso após %d palavras"],
+        .maxNudgesPerHourLabelFormat: [.de: "Max. %d Hinweise/Stunde je App", .en: "Max %d nudges/hour per app", .fr: "Max. %d rappels/heure par appli", .es: "Máx. %d avisos/hora por app", .it: "Max %d promemoria/ora per app", .pt: "Máx. %d avisos/hora por app"],
         .replaySimulatorTitle: [.de: "Rückspiel-Simulator (letzte 7 Tage)", .en: "Replay Simulator (last 7 days)", .fr: "Simulateur de relecture (7 derniers jours)", .es: "Simulador de repetición (últimos 7 días)", .it: "Simulatore di replay (ultimi 7 giorni)", .pt: "Simulador de repetição (últimos 7 dias)"],
         .replaySimulatorNoData: [.de: "Noch keine Daten aus den letzten 7 Tagen — der Simulator füllt sich, sobald TalkRemind eine Weile mitgelaufen ist.", .en: "No data yet from the last 7 days — the simulator fills in once TalkRemind has been running a while.", .fr: "Pas encore de données sur les 7 derniers jours — le simulateur se remplira une fois TalkRemind lancé depuis un moment.", .es: "Aún no hay datos de los últimos 7 días — el simulador se completará cuando TalkRemind lleve un tiempo funcionando.", .it: "Ancora nessun dato dagli ultimi 7 giorni — il simulatore si popolerà quando TalkRemind sarà in esecuzione da un po'.", .pt: "Ainda sem dados dos últimos 7 dias — o simulador se preenche assim que o TalkRemind rodar por um tempo."],
         .replaySimulatorResultFormat: [.de: "Mit dieser Einstellung hättest du in %d Tagen %d Hinweise bekommen, Ø %@/Tag.", .en: "With this setting you'd have gotten %2$d nudges in %1$d days, avg. %3$@/day.", .fr: "Avec ce réglage, vous auriez reçu %2$d rappels en %1$d jours, soit %3$@/jour en moyenne.", .es: "Con este ajuste habrías recibido %2$d avisos en %1$d días, media de %3$@/día.", .it: "Con questa impostazione avresti ricevuto %2$d promemoria in %1$d giorni, media %3$@/giorno.", .pt: "Com essa configuração, você teria recebido %2$d avisos em %1$d dias, média de %3$@/dia."],

@@ -10,7 +10,7 @@ import TalkRemindCore
 /// rather than pointing at nothing.
 final class StatsPopoverController: NSObject, NSPopoverDelegate {
     private let popover = NSPopover()
-    private let database: TalkRemindDatabase?
+    private var database: TalkRemindDatabase?
     private let onShowSettings: () -> Void
     private let targetShareProvider: () -> Double
 
@@ -141,6 +141,14 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
     @objc private func openSettings() {
         popover.performClose(nil)
         onShowSettings()
+    }
+
+    /// Called once the sensing pipeline (and its database) starts — the
+    /// popover itself is constructed at launch, before Accessibility
+    /// permission is granted, so it has something to show immediately
+    /// instead of not existing at all until permission arrives.
+    func setDatabase(_ database: TalkRemindDatabase?) {
+        self.database = database
     }
 
     func show(relativeTo rect: NSRect, of view: NSView) {

@@ -52,6 +52,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         statusItemController = status
 
+        // Constructed here (database nil) rather than in startSensing(), so
+        // Stats is viewable even before Accessibility permission is granted
+        // — see setDatabase below, called once the coordinator's db opens.
+        statsPopoverController = StatsPopoverController(
+            database: nil,
+            onShowSettings: { [weak self] in self?.showSettings() },
+            targetShareProvider: { [weak self] in self?.runCoordinator?.currentSettings.targetDictationShare ?? 0.3 }
+        )
+
         if !Preferences.onboardingCompleted {
             TLog.notice(.app, "onboarding not yet completed — showing wizard")
             let onboarding = OnboardingWindowController(catalog: RunCoordinator.loadCatalog()) { [weak self] in
@@ -118,11 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         runCoordinator = coordinator
         statusItemController?.setDatabase(coordinator.db)
         diagnosticsWindowController?.recentChecksProvider = { [weak coordinator] in coordinator?.recentTriggerChecks ?? [] }
-        statsPopoverController = StatsPopoverController(
-            database: coordinator.db,
-            onShowSettings: { [weak self] in self?.showSettings() },
-            targetShareProvider: { [weak coordinator] in coordinator?.currentSettings.targetDictationShare ?? 0.3 }
-        )
+        statsPopoverController?.setDatabase(coordinator.db)
         installEmergencyHotkey()
         let scheduler = WeeklySummaryScheduler(database: coordinator.db)
         scheduler.start()
@@ -262,13 +267,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showSettings() {
-        guard let coordinator = runCoordinator else { return }
+        // Settings must be viewable/editable even before Accessibility
+        // permission is granted — runCoordinator (and its db) only exist
+        // once sensing has started, but that's an implementation detail
+        // the Settings window shouldn't be gated on. Fall back to
+        // SettingsStore directly so this never silently no-ops.
         if settingsWindowController == nil {
             settingsWindowController = SettingsWindowController(
-                database: coordinator.db,
-                initialSettings: coordinator.currentSettings,
-                onSettingsChanged: { [weak coordinator] newSettings in
-                    coordinator?.currentSettings = newSettings
+                database: runCoordinator?.db,
+                initialSettings: runCoordinator?.currentSettings ?? SettingsStore.load(),
+                onSettingsChanged: { [weak self] newSettings in
+                    if let coordinator = self?.runCoordinator {
+                        coordinator.currentSettings = newSettings
+                    } else {
+                        SettingsStore.save(newSettings)
+                    }
                 },
                 onPreviewStyle: { [weak self] style in self?.testNudgeStyle(style) }
             )

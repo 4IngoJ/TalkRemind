@@ -173,7 +173,8 @@ final class StatusItemController: NSObject {
         menu.addItem(licenseItem)
         menu.addItem(.separator())
 
-        permissionItem = NSMenuItem(title: L10n.t(.permissionChecking), action: nil, keyEquivalent: "")
+        permissionItem = NSMenuItem(title: L10n.t(.permissionChecking), action: #selector(openAccessibilitySettings), keyEquivalent: "")
+        permissionItem.target = self
         menu.addItem(permissionItem)
         menu.addItem(.separator())
         let quitItem = NSMenuItem(title: L10n.t(.menuQuit), action: #selector(quit), keyEquivalent: "q")
@@ -186,8 +187,14 @@ final class StatusItemController: NSObject {
     @objc private func checkForUpdates() { onCheckForUpdates() }
     @objc private func showLicense() { onShowLicense() }
 
+    @objc private func openAccessibilitySettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     func updatePermissionState(trusted: Bool) {
         permissionItem.title = trusted ? L10n.t(.permissionGranted) : L10n.t(.permissionMissing)
+        permissionItem.isEnabled = !trusted
         pausedUntil = nil
         pauseStatusItem.title = L10n.t(.menuActive)
         glyphState = trusted ? .still : .noPermission

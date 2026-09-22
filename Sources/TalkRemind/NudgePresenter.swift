@@ -32,6 +32,17 @@ final class NudgePresenter {
     private var hints: [String] { hintKeys.map(L10n.t) }
 
     func present(style: NudgeStyle, bundleID: String, hotkeyHint: String, caretBounds: CGRect?, onDismiss: (() -> Void)? = nil) {
+        // Callers run on KeystrokeTap's background dispatch queue, but
+        // NSPanel/NSWindow must only be touched from the main thread —
+        // creating one off-main throws NSInternalInconsistencyException
+        // and aborts. This is the single choke point all four styles funnel
+        // through, so hopping here covers every call site at once.
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in
+                self?.present(style: style, bundleID: bundleID, hotkeyHint: hotkeyHint, caretBounds: caretBounds, onDismiss: onDismiss)
+            }
+            return
+        }
         switch style {
         case .subtle:
             TLog.debug(.nudge, "presenting .subtle (status item flash only)")
@@ -53,7 +64,11 @@ final class NudgePresenter {
         let panelWidth: CGFloat = 340
         let panelHeight: CGFloat = 56
         let originX = screen.frame.midX - panelWidth / 2
-        let originY = screen.frame.maxY - 60
+        // visibleFrame, not frame: frame.maxY is the physical top of the
+        // display, so anchoring there put the panel's upper half behind the
+        // menu bar — and on a notched Mac directly behind the notch, since
+        // it's horizontally centered. visibleFrame.maxY starts below both.
+        let originY = screen.visibleFrame.maxY - panelHeight - 12
 
         let panel = makeBasePanel(frame: NSRect(x: originX, y: originY, width: panelWidth, height: panelHeight))
         let container = hudContainer(size: panel.frame.size, text: hints.randomElement() ?? hints[0], hotkeyHint: hotkeyHint, showEscHint: true)

@@ -50,6 +50,10 @@ final class SettingsWindowController: NSWindowController {
 
     private let sensitivitySlider = NSSlider()
     private let sensitivityLabel = NSTextField(labelWithString: "")
+    private let wordThresholdStepper = NSStepper()
+    private let wordThresholdLabel = NSTextField(labelWithString: "")
+    private let maxNudgesPerHourStepper = NSStepper()
+    private let maxNudgesPerHourLabel = NSTextField(labelWithString: "")
     private var styleRadioButtons: [NSButton] = []
     private let simulatorResultLabel = NSTextField(wrappingLabelWithString: "")
     private let exemptTableView = NSTableView()
@@ -61,6 +65,12 @@ final class SettingsWindowController: NSWindowController {
     private var languagePopup = NSPopUpButton()
 
     private let presetOrder: [SensitivityPreset] = [.relaxed, .normal, .vigilant, .strict]
+    /// Same fixed ratio the rest of the app already uses to turn a
+    /// character count into an estimated word count (F-DICT-3 default,
+    /// `Database.swift`/`OnboardingWindowController.swift`) — reused here
+    /// so the word-count control and the underlying `charThreshold` stay
+    /// in the same unit conversion everywhere.
+    private static let charsPerWord = 5.7
     private var exemptListSorted: [String] { settings.exemptBundleIDs.sorted() }
 
     /// Apps currently running on this Mac that aren't already exempt —
@@ -209,6 +219,45 @@ final class SettingsWindowController: NSWindowController {
         updateSensitivityLabel()
         y -= 36
 
+        // Alpha-testing controls: a direct word-count threshold and a
+        // per-app-hour cap, both overriding whatever the four-preset
+        // slider above set. Picking either switches `settings.preset` to
+        // `.custom` — the slider's own position then stops being
+        // meaningful until a preset is picked again, same as any other
+        // "custom" escape hatch in this window.
+        let wordRow = NSView(frame: NSRect(x: 0, y: y - 24, width: view.frame.width, height: 24))
+        wordThresholdLabel.font = .systemFont(ofSize: 12)
+        wordThresholdLabel.frame = NSRect(x: 0, y: 3, width: view.frame.width - 60, height: 18)
+        wordRow.addSubview(wordThresholdLabel)
+        wordThresholdStepper.minValue = 3
+        wordThresholdStepper.maxValue = 60
+        wordThresholdStepper.increment = 1
+        wordThresholdStepper.frame = NSRect(x: view.frame.width - 19, y: 0, width: 19, height: 24)
+        wordThresholdStepper.target = self
+        wordThresholdStepper.action = #selector(wordThresholdChanged)
+        wordThresholdStepper.integerValue = currentWordThreshold()
+        wordRow.addSubview(wordThresholdStepper)
+        view.addSubview(wordRow)
+        y -= 30
+
+        let capRow = NSView(frame: NSRect(x: 0, y: y - 24, width: view.frame.width, height: 24))
+        maxNudgesPerHourLabel.font = .systemFont(ofSize: 12)
+        maxNudgesPerHourLabel.frame = NSRect(x: 0, y: 3, width: view.frame.width - 60, height: 18)
+        capRow.addSubview(maxNudgesPerHourLabel)
+        maxNudgesPerHourStepper.minValue = 1
+        maxNudgesPerHourStepper.maxValue = 60
+        maxNudgesPerHourStepper.increment = 1
+        maxNudgesPerHourStepper.frame = NSRect(x: view.frame.width - 19, y: 0, width: 19, height: 24)
+        maxNudgesPerHourStepper.target = self
+        maxNudgesPerHourStepper.action = #selector(maxNudgesPerHourChanged)
+        maxNudgesPerHourStepper.integerValue = settings.sensitivity.maxNudgesPerAppPerHour
+        capRow.addSubview(maxNudgesPerHourStepper)
+        view.addSubview(capRow)
+        y -= 34
+
+        updateWordThresholdLabel()
+        updateMaxNudgesPerHourLabel()
+
         // Rückspiel-Simulator lives directly under the slider, deliberately
         // (V15 rationale, PROGRESS.md): it's what makes the consequence of
         // the setting visible before committing to it.
@@ -236,6 +285,10 @@ final class SettingsWindowController: NSWindowController {
         settings.preset = preset
         settings.sensitivity = preset.defaults!
         updateSensitivityLabel()
+        wordThresholdStepper.integerValue = currentWordThreshold()
+        maxNudgesPerHourStepper.integerValue = settings.sensitivity.maxNudgesPerAppPerHour
+        updateWordThresholdLabel()
+        updateMaxNudgesPerHourLabel()
         refreshSimulatorResult()
         onSettingsChanged(settings)
         TLog.notice(.settings, "sensitivity changed", fields: ["preset": preset.rawValue])
@@ -244,8 +297,46 @@ final class SettingsWindowController: NSWindowController {
     private func updateSensitivityLabel() {
         let s = settings.sensitivity
         let names = [L10n.t(.sensitivityRelaxed), L10n.t(.sensitivityNormal), L10n.t(.sensitivityVigilant), L10n.t(.sensitivityStrict)]
-        let index = presetOrder.firstIndex(of: settings.preset) ?? 1
-        sensitivityLabel.stringValue = String(format: L10n.t(.sensitivityDescFormat), names[index], s.charThreshold, Int(s.minDuration), s.dailyCap)
+        let name = presetOrder.firstIndex(of: settings.preset).map { names[$0] } ?? L10n.t(.presetCustom)
+        sensitivityLabel.stringValue = String(format: L10n.t(.sensitivityDescFormat), name, s.charThreshold, Int(s.minDuration), s.dailyCap)
+    }
+
+    private func currentWordThreshold() -> Int {
+        max(1, Int((Double(settings.sensitivity.charThreshold) / Self.charsPerWord).rounded()))
+    }
+
+    private func updateWordThresholdLabel() {
+        wordThresholdLabel.stringValue = String(format: L10n.t(.wordThresholdLabelFormat), wordThresholdStepper.integerValue)
+    }
+
+    private func updateMaxNudgesPerHourLabel() {
+        maxNudgesPerHourLabel.stringValue = String(format: L10n.t(.maxNudgesPerHourLabelFormat), maxNudgesPerHourStepper.integerValue)
+    }
+
+    /// Picking a word count directly bypasses the four fixed presets — the
+    /// point is instant per-run feedback for the conditioning workflow
+    /// ("nudge on every ~10 typed words"), so `minDuration` drops to
+    /// near-zero too rather than staying at whatever the last preset had.
+    @objc private func wordThresholdChanged() {
+        let words = wordThresholdStepper.integerValue
+        updateWordThresholdLabel()
+        settings.preset = .custom
+        settings.sensitivity.charThreshold = Int((Double(words) * Self.charsPerWord).rounded())
+        settings.sensitivity.minDuration = 0.5
+        updateSensitivityLabel()
+        refreshSimulatorResult()
+        onSettingsChanged(settings)
+        TLog.notice(.settings, "word threshold changed", fields: ["words": String(words), "charThreshold": String(settings.sensitivity.charThreshold)])
+    }
+
+    @objc private func maxNudgesPerHourChanged() {
+        let cap = maxNudgesPerHourStepper.integerValue
+        updateMaxNudgesPerHourLabel()
+        settings.preset = .custom
+        settings.sensitivity.maxNudgesPerAppPerHour = cap
+        updateSensitivityLabel()
+        onSettingsChanged(settings)
+        TLog.notice(.settings, "max nudges per hour changed", fields: ["value": String(cap)])
     }
 
     /// F-SET-3: replays TriggerEvaluator over the last 7 days of stored

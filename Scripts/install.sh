@@ -21,6 +21,11 @@ BUILT_APP="$BIN_PATH/TalkRemind.app"
 
 rm -rf "$INSTALL_DIR"
 cp -R "$BUILT_APP" "$INSTALL_DIR"
-xattr -cr "$INSTALL_DIR"
 
-echo "Installed to $INSTALL_DIR (still ad-hoc signed — run Scripts/sign-and-notarize.sh before distributing)"
+# Signed even for local dev builds: macOS TCC cannot persist an
+# Accessibility grant for an ad-hoc/linker-signed binary, so without this
+# every rebuild silently loses the permission and the keystroke tap never
+# starts. See Scripts/sign.sh.
+./Scripts/sign.sh "$INSTALL_DIR" --no-timestamp
+
+echo "Installed to $INSTALL_DIR (run Scripts/sign-and-notarize.sh to notarize before distributing)"

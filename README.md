@@ -17,6 +17,19 @@ In aktiver Entwicklung. Aktuelle Etappe: siehe [docs/PROGRESS.md](docs/PROGRESS.
 - [docs/design-brief.md](docs/design-brief.md) — Briefing für die gestalterische Überarbeitung
 - [docs/preisgestaltung.md](docs/preisgestaltung.md) — Preisempfehlung und Begründung
 
+## Vor jeder Änderung: Serena-Memories und Code-Graph prüfen
+
+Zwei zusätzliche Wissensquellen liegen neben dem Code und werden vor jeder Implementierung konsultiert, nicht nur bei Bedarf nachgeschlagen:
+
+- **Serena-Memories** (`.serena/memories/`) — dichte, nicht-offensichtliche Projektkonventionen (Threading-Grenzen, Settings-Schema-Evolution, F-BLK-Reihenfolge in `TriggerEvaluator` etc.). Einstieg: `mem:core`, von dort verlinkt.
+- **CodeGraphContext-Graph** (`cgc`) — indizierter Aufruf-/Symbolgraph des Repos (Funktionen, Klassen, Call-Edges), abfragbar über die `CodeGraphContext`-MCP-Tools oder `cgc query`/`cgc diagram` auf der Kommandozeile.
+
+Nach jedem Push, der Swift-Struktur ändert (neue Dateien, umbenannte Symbole, geänderter Call-Graph): Memories aktualisieren, wenn sich eine dort festgehaltene Konvention geändert hat, und den Graph neu indizieren:
+
+```bash
+cgc index .   # oder: cgc update
+```
+
 ## Bauen
 
 Das Projekt ist ein Swift Package, kein Xcode-Projekt — `swift build`/`swift test`/`swift run` funktionieren direkt aus dem Terminal, `open Package.swift` öffnet es trotzdem vollwertig in Xcode.
