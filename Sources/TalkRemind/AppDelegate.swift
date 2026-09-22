@@ -58,7 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statsPopoverController = StatsPopoverController(
             database: nil,
             onShowSettings: { [weak self] in self?.showSettings() },
-            targetShareProvider: { [weak self] in self?.runCoordinator?.currentSettings.targetDictationShare ?? 0.3 }
+            onPause: { [weak self] seconds, label in self?.pause(for: seconds, label: label) },
+            onPauseIndefinitely: { [weak self] in self?.pauseIndefinitely() },
+            onResume: { [weak self] in self?.resumeFromPause() },
+            isPaused: { [weak self] in self?.runCoordinator?.currentSettings.pausedUntil != nil }
         )
 
         if !Preferences.onboardingCompleted {
@@ -283,7 +286,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         SettingsStore.save(newSettings)
                     }
                 },
-                onPreviewStyle: { [weak self] style in self?.testNudgeStyle(style) }
+                onPreviewStyle: { [weak self] style in self?.testNudgeStyle(style) },
+                onMenuBarIconStyleChanged: { [weak self] in self?.statusItemController?.refreshIconStyle() }
             )
         }
         settingsWindowController?.show()

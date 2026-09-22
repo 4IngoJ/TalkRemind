@@ -78,12 +78,16 @@ enum L10n {
         case replaySimulatorTitle, replaySimulatorNoData, replaySimulatorResultFormat, replaySimulatorAppsPrefix
         case previewStyleButton
         case exemptAppsCaption, exemptAppsRemove, exemptAppsAdd, exemptAppsNoneAvailable
+        case exemptAppsNotInstalled
         case quietCaption, quietActive, quietFrom, quietTo, quietFormatHint
         case dataExportJSON, dataExportCSV, dataEraseAll
+        case dataExportCaption, dataEraseCaption
         case eraseConfirmTitle, eraseConfirmMessage, eraseConfirmButton, cancelButton
         case exportErrorFormat, genericErrorTitle
         case generalLaunchAtLogin, generalLaunchAtLoginHint, generalEmergencyHotkey
         case sectionLanguage, languageHint
+        case sectionMenuBarIcon, menuBarIconStyleDonut, menuBarIconStyleAppIcon
+        case sectionAccessibilityPermission
 
         // Onboarding
         case onboardingWindowTitle, onboardingBack, onboardingNext, onboardingFinish
@@ -195,6 +199,7 @@ enum L10n {
         .exemptAppsRemove: [.de: "Entfernen", .en: "Remove", .fr: "Supprimer", .es: "Quitar", .it: "Rimuovi", .pt: "Remover"],
         .exemptAppsAdd: [.de: "Hinzufügen", .en: "Add", .fr: "Ajouter", .es: "Añadir", .it: "Aggiungi", .pt: "Adicionar"],
         .exemptAppsNoneAvailable: [.de: "Keine weiteren laufenden Apps", .en: "No other running apps", .fr: "Aucune autre application en cours", .es: "No hay otras apps en ejecución", .it: "Nessun'altra app in esecuzione", .pt: "Nenhum outro app em execução"],
+        .exemptAppsNotInstalled: [.de: "Nicht auf diesem Mac installiert", .en: "Not installed on this Mac", .fr: "Non installée sur ce Mac", .es: "No instalada en este Mac", .it: "Non installata su questo Mac", .pt: "Não instalado neste Mac"],
         .quietCaption: [.de: "In diesem Zeitfenster kommt nie ein Hinweis.", .en: "No nudge ever arrives in this window.", .fr: "Aucun rappel n'arrive jamais durant cette plage.", .es: "En esta franja nunca llega un aviso.", .it: "In questa fascia non arriva mai un promemoria.", .pt: "Nesta janela nunca chega um aviso."],
         .quietActive: [.de: "Ruhezeit aktiv", .en: "Quiet Hours Active", .fr: "Heures calmes actives", .es: "Horas de silencio activas", .it: "Ore silenziose attive", .pt: "Horário silencioso ativo"],
         .quietFrom: [.de: "von", .en: "from", .fr: "de", .es: "desde", .it: "da", .pt: "de"],
@@ -203,6 +208,8 @@ enum L10n {
         .dataExportJSON: [.de: "Als JSON exportieren…", .en: "Export as JSON…", .fr: "Exporter en JSON…", .es: "Exportar como JSON…", .it: "Esporta come JSON…", .pt: "Exportar como JSON…"],
         .dataExportCSV: [.de: "Als CSV exportieren…", .en: "Export as CSV…", .fr: "Exporter en CSV…", .es: "Exportar como CSV…", .it: "Esporta come CSV…", .pt: "Exportar como CSV…"],
         .dataEraseAll: [.de: "Alle Daten löschen…", .en: "Delete All Data…", .fr: "Supprimer toutes les données…", .es: "Eliminar todos los datos…", .it: "Elimina tutti i dati…", .pt: "Excluir todos os dados…"],
+        .dataExportCaption: [.de: "Deine Diktat- und Tippstatistik als Datei sichern — für ein Backup oder um sie selbst auszuwerten.", .en: "Save your dictation and typing stats to a file — for a backup, or to analyze them yourself.", .fr: "Enregistrez vos statistiques de dictée et de frappe dans un fichier — pour une sauvegarde ou pour les analyser vous-même.", .es: "Guarda tus estadísticas de dictado y escritura en un archivo, para una copia de seguridad o para analizarlas tú mismo.", .it: "Salva le tue statistiche di dettatura e digitazione in un file, per un backup o per analizzarle tu stesso.", .pt: "Salve suas estatísticas de ditado e digitação em um arquivo — para backup ou para analisá-las você mesmo."],
+        .dataEraseCaption: [.de: "Löscht alle gespeicherten Statistiken unwiderruflich von diesem Mac. Die Einstellungen bleiben erhalten.", .en: "Permanently deletes all stored statistics from this Mac. Your settings are kept.", .fr: "Supprime définitivement toutes les statistiques enregistrées sur ce Mac. Vos réglages sont conservés.", .es: "Elimina permanentemente todas las estadísticas guardadas en este Mac. Tus ajustes se conservan.", .it: "Elimina definitivamente tutte le statistiche salvate su questo Mac. Le impostazioni vengono mantenute.", .pt: "Exclui permanentemente todas as estatísticas salvas neste Mac. Suas configurações são mantidas."],
         .eraseConfirmTitle: [.de: "Alle Daten unwiderruflich löschen?", .en: "Permanently delete all data?", .fr: "Supprimer définitivement toutes les données ?", .es: "¿Eliminar permanentemente todos los datos?", .it: "Eliminare definitivamente tutti i dati?", .pt: "Excluir permanentemente todos os dados?"],
         .eraseConfirmMessage: [.de: "Löscht alle aufgezeichneten Tippläufe, Hinweise und Diktat-Ereignisse. Einstellungen und die gewählte Diktier-App bleiben erhalten. Das kann nicht rückgängig gemacht werden.", .en: "Deletes every recorded typing run, nudge, and dictation event. Settings and the chosen dictation app are kept. This can't be undone.", .fr: "Supprime toutes les sessions de frappe, rappels et événements de dictée enregistrés. Les réglages et l'appli de dictée choisie sont conservés. Action irréversible.", .es: "Elimina todos los tramos de escritura, avisos y eventos de dictado registrados. Se conservan los ajustes y la app de dictado elegida. Esto no se puede deshacer.", .it: "Elimina tutte le sessioni di digitazione, i promemoria e gli eventi di dettatura registrati. Impostazioni e app di dettatura scelta restano. Non può essere annullato.", .pt: "Exclui todas as sessões de digitação, avisos e eventos de ditado registrados. As configurações e o app de ditado escolhido são mantidos. Isso não pode ser desfeito."],
         .eraseConfirmButton: [.de: "Löschen", .en: "Delete", .fr: "Supprimer", .es: "Eliminar", .it: "Elimina", .pt: "Excluir"],
@@ -213,6 +220,10 @@ enum L10n {
         .generalLaunchAtLoginHint: [.de: "Nur in einer signierten App verfügbar, nicht in diesem Entwicklungsbuild.", .en: "Only available in a signed app, not in this development build.", .fr: "Disponible uniquement dans une appli signée, pas dans cette version de développement.", .es: "Solo disponible en una app firmada, no en esta versión de desarrollo.", .it: "Disponibile solo in un'app firmata, non in questa build di sviluppo.", .pt: "Disponível apenas em um app assinado, não nesta build de desenvolvimento."],
         .generalEmergencyHotkey: [.de: "Notausgang-Tastenkürzel", .en: "Emergency Exit Shortcut", .fr: "Raccourci de sortie d'urgence", .es: "Atajo de salida de emergencia", .it: "Scorciatoia di uscita d'emergenza", .pt: "Atalho de saída de emergência"],
         .sectionLanguage: [.de: "Sprache", .en: "Language", .fr: "Langue", .es: "Idioma", .it: "Lingua", .pt: "Idioma"],
+        .sectionMenuBarIcon: [.de: "Menüleistensymbol", .en: "Menu Bar Icon", .fr: "Icône de la barre de menus", .es: "Icono de la barra de menús", .it: "Icona della barra dei menu", .pt: "Ícone da barra de menus"],
+        .menuBarIconStyleDonut: [.de: "Donut-Diagramm", .en: "Donut chart", .fr: "Graphique en anneau", .es: "Gráfico de anillo", .it: "Grafico a ciambella", .pt: "Gráfico de rosca"],
+        .menuBarIconStyleAppIcon: [.de: "App-Logo (Füllstand)", .en: "App logo (fill)", .fr: "Logo de l'app (remplissage)", .es: "Logo de la app (relleno)", .it: "Logo dell'app (riempimento)", .pt: "Logotipo do app (preenchimento)"],
+        .sectionAccessibilityPermission: [.de: "Bedienungshilfen", .en: "Accessibility", .fr: "Accessibilité", .es: "Accesibilidad", .it: "Accessibilità", .pt: "Acessibilidade"],
         .languageHint: [.de: "Wirkt sich auf die gesamte Oberfläche aus.", .en: "Affects the whole interface.", .fr: "Affecte toute l'interface.", .es: "Afecta a toda la interfaz.", .it: "Influisce sull'intera interfaccia.", .pt: "Afeta toda a interface."],
 
         // MARK: Onboarding

@@ -1,6 +1,22 @@
 import AppKit
 import TalkRemindCore
 
+/// Which drawing the menu bar glyph uses — a thick donut ring with a mic
+/// glyph in the middle (the default: always legible, states differ by
+/// symbol), or the app's own icon filling from the bottom up by today's
+/// dictation share. Persisted via `Preferences.menuBarIconStyle`, changed
+/// from the General settings pane.
+enum MenuBarIconStyle: String, CaseIterable {
+    case donut, appIcon
+
+    var displayName: String {
+        switch self {
+        case .donut: return L10n.t(.menuBarIconStyleDonut)
+        case .appIcon: return L10n.t(.menuBarIconStyleAppIcon)
+        }
+    }
+}
+
 /// The menu bar presence.
 ///
 /// V6: left-click shows the stats popover directly (the single most
@@ -101,7 +117,6 @@ final class StatusItemController: NSObject {
 
     private var menu: NSMenu!
     private var pauseStatusItem: NSMenuItem!
-    private var permissionItem: NSMenuItem!
 
     private func buildMenu() {
         let menu = NSMenu()
@@ -173,10 +188,6 @@ final class StatusItemController: NSObject {
         menu.addItem(licenseItem)
         menu.addItem(.separator())
 
-        permissionItem = NSMenuItem(title: L10n.t(.permissionChecking), action: #selector(openAccessibilitySettings), keyEquivalent: "")
-        permissionItem.target = self
-        menu.addItem(permissionItem)
-        menu.addItem(.separator())
         let quitItem = NSMenuItem(title: L10n.t(.menuQuit), action: #selector(quit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
@@ -187,14 +198,7 @@ final class StatusItemController: NSObject {
     @objc private func checkForUpdates() { onCheckForUpdates() }
     @objc private func showLicense() { onShowLicense() }
 
-    @objc private func openAccessibilitySettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
-        NSWorkspace.shared.open(url)
-    }
-
     func updatePermissionState(trusted: Bool) {
-        permissionItem.title = trusted ? L10n.t(.permissionGranted) : L10n.t(.permissionMissing)
-        permissionItem.isEnabled = !trusted
         pausedUntil = nil
         pauseStatusItem.title = L10n.t(.menuActive)
         glyphState = trusted ? .still : .noPermission
@@ -230,34 +234,47 @@ final class StatusItemController: NSObject {
     private func refreshIcon() {
         let share = database?.todaysTotals().dictationShare
         let image: NSImage
-        switch glyphState {
-        case .noPermission:
-            image = Self.statusImage(symbolName: "mic.slash", tint: .tertiaryLabelColor, ringShare: nil)
-        case .still:
-            image = Self.statusImage(symbolName: "mic", tint: .secondaryLabelColor, ringShare: share ?? 0)
-        case .activeFlash:
-            image = Self.statusImage(symbolName: "mic.fill", tint: DesignTokens.accentInk, ringShare: share ?? 0)
-        case .paused:
-            image = Self.statusImage(symbolName: "pause.fill", tint: DesignTokens.caution, ringShare: nil)
+        switch (Preferences.menuBarIconStyle, glyphState) {
+        case (.donut, .noPermission):
+            image = Self.donutImage(symbolName: "mic.slash", tint: .tertiaryLabelColor, ringShare: nil)
+        case (.donut, .still):
+            image = Self.donutImage(symbolName: "mic", tint: .secondaryLabelColor, ringShare: share ?? 0)
+        case (.donut, .activeFlash):
+            image = Self.donutImage(symbolName: "mic.fill", tint: DesignTokens.accentInk, ringShare: share ?? 0)
+        case (.donut, .paused):
+            image = Self.donutImage(symbolName: "pause.fill", tint: DesignTokens.caution, ringShare: nil)
+        case (.appIcon, .noPermission):
+            image = Self.appIconImage(fillShare: nil, badgeSymbol: "exclamationmark", badgeColor: .tertiaryLabelColor)
+        case (.appIcon, .still):
+            image = Self.appIconImage(fillShare: share ?? 0, badgeSymbol: nil, badgeColor: nil)
+        case (.appIcon, .activeFlash):
+            image = Self.appIconImage(fillShare: share ?? 0, badgeSymbol: nil, badgeColor: DesignTokens.accentInk)
+        case (.appIcon, .paused):
+            image = Self.appIconImage(fillShare: nil, badgeSymbol: "pause.fill", badgeColor: DesignTokens.caution)
         }
         statusItem.button?.image = image
     }
 
-    /// Draws the glyph inside a thin ring: a flat, unfilled track when
+    /// Re-paints the current state under whatever `Preferences.menuBarIconStyle`
+    /// is now — called by Settings right after the user switches styles, so
+    /// the menu bar updates without waiting for the next state change.
+    func refreshIconStyle() { refreshIcon() }
+
+    /// The default: a thick donut ring — a flat, unfilled track when
     /// `ringShare` is nil (no-permission/paused — the ring is present but
     /// carries no information), or a track plus an accent arc proportional
-    /// to `ringShare` (0...1) otherwise — "ohne Zahl, ohne Klick, nur ein
-    /// peripherer Eindruck" per docs/design-brief.md §3.5. Not a template
-    /// image (it has color), so it's redrawn on every state/appearance
-    /// change rather than relying on AppKit's automatic template tinting.
-    private static func statusImage(symbolName: String, tint: NSColor, ringShare: Double?) -> NSImage {
+    /// to `ringShare` (0...1) otherwise, with the state's mic/pause glyph
+    /// centered inside it. Not a template image (it has color), so it's
+    /// redrawn on every state/appearance change rather than relying on
+    /// AppKit's automatic template tinting.
+    private static func donutImage(symbolName: String, tint: NSColor, ringShare: Double?) -> NSImage {
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: false) { rect in
-            let ringWidth: CGFloat = 1.6
+            let ringWidth: CGFloat = 3.0
             let ringRect = rect.insetBy(dx: ringWidth / 2 + 0.5, dy: ringWidth / 2 + 0.5)
             let track = NSBezierPath(ovalIn: ringRect)
             track.lineWidth = ringWidth
-            NSColor.tertiaryLabelColor.withAlphaComponent(0.5).setStroke()
+            NSColor.tertiaryLabelColor.withAlphaComponent(0.45).setStroke()
             track.stroke()
 
             if let share = ringShare, share > 0 {
@@ -277,7 +294,7 @@ final class StatusItemController: NSObject {
             }
 
             if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
-                let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .regular)
+                let config = NSImage.SymbolConfiguration(pointSize: 8, weight: .semibold)
                     .applying(.init(paletteColors: [tint]))
                 let tinted = symbol.withSymbolConfiguration(config) ?? symbol
                 let symbolSize = tinted.size
@@ -286,6 +303,46 @@ final class StatusItemController: NSObject {
                     width: symbolSize.width, height: symbolSize.height
                 )
                 tinted.draw(in: symbolRect)
+            }
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+
+    /// The alternate style: the app's own icon as a "liquid fill" gauge — a
+    /// dim outline of the icon at all times, plus — when `fillShare`
+    /// (0...1) is given — the same icon at full strength clipped to the
+    /// bottom `fillShare` fraction of the frame, so today's dictation share
+    /// reads as "0% at the bottom, 100% at the top". `badgeSymbol`/
+    /// `badgeColor` draw a small dot in the top-right corner for states the
+    /// fill can't express (no permission, paused, a brief "just nudged"
+    /// flash). Not a template image, redrawn on every state/appearance
+    /// change like `donutImage` above.
+    private static func appIconImage(fillShare: Double?, badgeSymbol: String?, badgeColor: NSColor?) -> NSImage {
+        let size = NSSize(width: 18, height: 18)
+        let icon = NSApp.applicationIconImage ?? NSImage(systemSymbolName: "mic", accessibilityDescription: nil) ?? NSImage()
+        let image = NSImage(size: size, flipped: false) { rect in
+            icon.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 0.22)
+
+            if let share = fillShare, share > 0 {
+                let clamped = min(1, max(0, share))
+                let fillRect = NSRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * CGFloat(clamped))
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(rect: fillRect).setClip()
+                icon.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1.0)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+
+            if let badgeColor {
+                let dotRect = NSRect(x: rect.maxX - 7, y: rect.maxY - 7, width: 7, height: 7)
+                if let badgeSymbol, let symbol = NSImage(systemSymbolName: badgeSymbol, accessibilityDescription: nil) {
+                    let config = NSImage.SymbolConfiguration(pointSize: 7, weight: .bold).applying(.init(paletteColors: [badgeColor]))
+                    (symbol.withSymbolConfiguration(config) ?? symbol).draw(in: dotRect.insetBy(dx: -2, dy: -2))
+                } else {
+                    badgeColor.setFill()
+                    NSBezierPath(ovalIn: dotRect).fill()
+                }
             }
             return true
         }

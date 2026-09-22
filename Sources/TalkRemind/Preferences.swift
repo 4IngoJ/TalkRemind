@@ -18,11 +18,17 @@ enum Preferences {
         static let calibrationSuggestionShown = "calibrationSuggestionShown"
         static let lastWeeklySummaryAt = "lastWeeklySummaryAt"
         static let language = "language"
+        static let menuBarIconStyle = "menuBarIconStyle"
     }
 
     static var language: AppLanguage {
         get { AppLanguage(rawValue: defaults.string(forKey: Keys.language) ?? "") ?? .system }
         set { defaults.set(newValue.rawValue, forKey: Keys.language) }
+    }
+
+    static var menuBarIconStyle: MenuBarIconStyle {
+        get { MenuBarIconStyle(rawValue: defaults.string(forKey: Keys.menuBarIconStyle) ?? "") ?? .donut }
+        set { defaults.set(newValue.rawValue, forKey: Keys.menuBarIconStyle) }
     }
 
     static var onboardingCompleted: Bool {

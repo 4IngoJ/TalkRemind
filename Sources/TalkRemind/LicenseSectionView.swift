@@ -9,8 +9,16 @@ import AppKit
 final class LicenseSectionView: NSView {
     private var observer: NSObjectProtocol?
     private let keyField = NSTextField()
+    /// The generous height passed at construction — plenty for the tallest
+    /// possible status (retry button + error + warning all shown at once).
+    /// `refresh()` always lays out against this fixed budget, then trims
+    /// its own frame down to whatever that particular status actually
+    /// used, top edge held in place, so shorter statuses (the common case)
+    /// don't leave a block of empty space below them.
+    private let maxHeight: CGFloat
 
     override init(frame frameRect: NSRect) {
+        maxHeight = frameRect.height
         super.init(frame: frameRect)
         observer = NotificationCenter.default.addObserver(forName: LicenseManager.stateChangedNotification, object: nil, queue: .main) { [weak self] _ in
             self?.refresh()
@@ -27,7 +35,7 @@ final class LicenseSectionView: NSView {
     func refresh() {
         subviews.forEach { $0.removeFromSuperview() }
         let manager = LicenseManager.shared
-        var y = frame.height - 20
+        var y = maxHeight - 20
 
         let statusLabel = NSTextField(labelWithString: statusText(manager.status))
         statusLabel.font = .systemFont(ofSize: 12, weight: .medium)
@@ -91,6 +99,12 @@ final class LicenseSectionView: NSView {
             deactivateButton.frame = NSRect(x: 0, y: y, width: 220, height: 24)
             addSubview(deactivateButton)
         }
+
+        let minY = subviews.map(\.frame.minY).min() ?? 0
+        let usedHeight = maxHeight - minY + 12
+        let shift = maxHeight - usedHeight
+        subviews.forEach { $0.frame.origin.y -= shift }
+        frame = NSRect(x: frame.minX, y: frame.maxY - usedHeight, width: frame.width, height: usedHeight)
     }
 
     private func statusText(_ status: LicenseStatus) -> String {

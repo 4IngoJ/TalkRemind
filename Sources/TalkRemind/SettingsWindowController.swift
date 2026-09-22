@@ -1,5 +1,6 @@
 import AppKit
 import TalkRemindCore
+import TalkRemindSensing
 
 /// F-SET-1/F-SET-3/F-SET-4 (partial)/F-STAT-5: sensitivity slider, style
 /// picker, the live replay simulator, a per-app exemption list, and data
@@ -13,7 +14,7 @@ import TalkRemindCore
 /// `OnboardingWindowController.showPage(_:)`.
 final class SettingsWindowController: NSWindowController {
     private enum Category: Int, CaseIterable {
-        case sensitivity, style, apps, quiet, data, general, license
+        case general, sensitivity, style, apps, quiet, data, license
 
         var icon: String {
             switch self {
@@ -42,11 +43,25 @@ final class SettingsWindowController: NSWindowController {
     private let database: TalkRemindDatabase?
     private var onSettingsChanged: (Settings) -> Void
     private var onPreviewStyle: (NudgeStyle) -> Void
+    private var onMenuBarIconStyleChanged: () -> Void
     private var settings: Settings
 
-    private var selectedCategory: Category = .sensitivity
-    private var sidebarButtons: [Category: NSButton] = [:]
+    /// Sizing canvas: reused as the layout reference each `build*Pane()`
+    /// reads (`contentContainer.bounds`/`.frame.width`/`.frame.height`) —
+    /// never added to the view hierarchy itself, just resized to each
+    /// category's fixed card size before that category's pane is built, so
+    /// none of the seven pane builders below needed to change when the
+    /// sidebar layout became a single scrolling page of cards.
     private let contentContainer = NSView()
+    private let scrollView = NSScrollView()
+    private let pageContent = FlippedView()
+    private var accessibilityStatusLabel: NSTextField?
+
+    private static let windowSize = NSSize(width: 680, height: 640)
+    private static let pageWidth: CGFloat = windowSize.width - 32
+    private static let cardPadding: CGFloat = 16
+    private static let paneWidth = pageWidth - cardPadding * 2
+    private static let cardGap: CGFloat = 16
 
     private let sensitivitySlider = NSSlider()
     private let sensitivityLabel = NSTextField(labelWithString: "")
@@ -54,7 +69,7 @@ final class SettingsWindowController: NSWindowController {
     private let wordThresholdLabel = NSTextField(labelWithString: "")
     private let maxNudgesPerHourStepper = NSStepper()
     private let maxNudgesPerHourLabel = NSTextField(labelWithString: "")
-    private var styleRadioButtons: [NSButton] = []
+    private var styleCards: [StyleCardView] = []
     private let simulatorResultLabel = NSTextField(wrappingLabelWithString: "")
     private let exemptTableView = NSTableView()
     private var addAppPopup = NSPopUpButton()
@@ -63,6 +78,7 @@ final class SettingsWindowController: NSWindowController {
     private let quietHoursStartField = NSTextField()
     private let quietHoursEndField = NSTextField()
     private var languagePopup = NSPopUpButton()
+    private var menuBarIconStylePopup = NSPopUpButton()
 
     private let presetOrder: [SensitivityPreset] = [.relaxed, .normal, .vigilant, .strict]
     /// Same fixed ratio the rest of the app already uses to turn a
@@ -76,24 +92,43 @@ final class SettingsWindowController: NSWindowController {
     /// Apps currently running on this Mac that aren't already exempt —
     /// backs the "Ausgenommene Apps" add-picker (replaces the old free-text
     /// bundle-ID field per docs/design-brief.md §3.3 point 4).
-    private var addableApps: [(name: String, bundleID: String)] {
+    private var addableApps: [(name: String, bundleID: String, icon: NSImage)] {
         NSWorkspace.shared.runningApplications
-            .compactMap { app -> (String, String)? in
+            .compactMap { app -> (String, String, NSImage)? in
                 guard let bundleID = app.bundleIdentifier, let name = app.localizedName,
                       !settings.exemptBundleIDs.contains(bundleID), app.activationPolicy == .regular else { return nil }
-                return (name, bundleID)
+                return (name, bundleID, app.icon ?? (NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage()))
             }
             .sorted { $0.0 < $1.0 }
     }
 
-    init(database: TalkRemindDatabase?, initialSettings: Settings, onSettingsChanged: @escaping (Settings) -> Void, onPreviewStyle: @escaping (NudgeStyle) -> Void = { _ in }) {
+    /// Resolves a stored bundle ID (the exempt list persists only that —
+    /// see `Settings.exemptBundleIDs`) back to a display name and icon via
+    /// Launch Services. `resolved` is false when no app is registered under
+    /// that bundle ID on this Mac — the entry is still exempted (matching
+    /// is by bundle ID, not by whether the app is currently present), it
+    /// just can't be shown with a real name/icon; the cell marks these
+    /// explicitly instead of leaving it ambiguous.
+    private func resolvedAppInfo(bundleID: String) -> (name: String, icon: NSImage, resolved: Bool) {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            return (bundleID, (NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage()), false)
+        }
+        let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        return (name, NSWorkspace.shared.icon(forFile: url.path), true)
+    }
+
+    init(
+        database: TalkRemindDatabase?, initialSettings: Settings, onSettingsChanged: @escaping (Settings) -> Void,
+        onPreviewStyle: @escaping (NudgeStyle) -> Void = { _ in }, onMenuBarIconStyleChanged: @escaping () -> Void = {}
+    ) {
         self.database = database
         self.settings = initialSettings
         self.onSettingsChanged = onSettingsChanged
         self.onPreviewStyle = onPreviewStyle
+        self.onMenuBarIconStyleChanged = onMenuBarIconStyleChanged
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 760, height: 580),
+            contentRect: NSRect(origin: .zero, size: Self.windowSize),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -103,7 +138,6 @@ final class SettingsWindowController: NSWindowController {
         super.init(window: window)
 
         buildUI()
-        showCategory(.sensitivity)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -113,58 +147,101 @@ final class SettingsWindowController: NSWindowController {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    // MARK: - Chrome: sidebar + content container
+    // MARK: - Chrome: single scrolling page, Apple-System-Settings style
 
     private func buildUI() {
         guard let content = window?.contentView else { return }
 
-        let sidebar = NSView(frame: NSRect(x: 0, y: 0, width: 210, height: 580))
-        sidebar.wantsLayer = true
-        sidebar.layer?.backgroundColor = DesignTokens.surfaceSunken.cgColor
-        content.addSubview(sidebar)
+        scrollView.frame = NSRect(origin: .zero, size: Self.windowSize)
+        scrollView.hasVerticalScroller = true
+        scrollView.drawsBackground = false
+        scrollView.documentView = pageContent
+        content.addSubview(scrollView)
 
-        var y: CGFloat = 580 - 16
+        rebuildPage()
+    }
+
+    /// Rebuilds the header and every category card from scratch — used on
+    /// first build and again on a language change, so every string on the
+    /// page (including card headers) picks up the new language at once,
+    /// the same "just rebuild it" approach `showCategory` used to take per
+    /// category.
+    private func rebuildPage() {
+        pageContent.subviews.forEach { $0.removeFromSuperview() }
+        var y: CGFloat = 24
+
+        let iconView = NSImageView(image: NSApp.applicationIconImage ?? NSImage())
+        iconView.frame = NSRect(x: (Self.windowSize.width - 64) / 2, y: y, width: 64, height: 64)
+        pageContent.addSubview(iconView)
+        y += 72
+
+        let titleLabel = NSTextField(labelWithString: "TalkRemind")
+        titleLabel.font = .systemFont(ofSize: 20, weight: .semibold)
+        titleLabel.alignment = .center
+        titleLabel.frame = NSRect(x: 0, y: y, width: Self.windowSize.width, height: 26)
+        pageContent.addSubview(titleLabel)
+        y += 28
+
+        let subtitleLabel = NSTextField(labelWithString: L10n.t(.settingsWindowTitle))
+        subtitleLabel.font = .systemFont(ofSize: 13)
+        subtitleLabel.textColor = .secondaryLabelColor
+        subtitleLabel.alignment = .center
+        subtitleLabel.frame = NSRect(x: 0, y: y, width: Self.windowSize.width, height: 18)
+        pageContent.addSubview(subtitleLabel)
+        y += 36
+
         for category in Category.allCases {
-            let button = NSButton(frame: NSRect(x: 12, y: y - 30, width: 186, height: 30))
-            button.title = "  \(category.label)"
-            button.image = NSImage(systemSymbolName: category.icon, accessibilityDescription: nil)
-            button.imagePosition = .imageLeading
-            button.isBordered = false
-            button.alignment = .left
-            button.bezelStyle = .inline
-            button.font = .systemFont(ofSize: 13, weight: .medium)
-            button.wantsLayer = true
-            button.layer?.cornerRadius = DesignTokens.Radius.sm
-            button.target = self
-            button.tag = category.rawValue
-            button.action = #selector(sidebarCategoryClicked(_:))
-            sidebar.addSubview(button)
-            sidebarButtons[category] = button
-            y -= 34
+            let card = buildCard(for: category, y: y)
+            pageContent.addSubview(card)
+            y += card.frame.height + Self.cardGap
         }
 
-        let divider = NSBox(frame: NSRect(x: 210, y: 0, width: 1, height: 580))
-        divider.boxType = .separator
-        content.addSubview(divider)
-
-        contentContainer.frame = NSRect(x: 226, y: 0, width: 760 - 226 - 16, height: 580)
-        content.addSubview(contentContainer)
+        pageContent.frame = NSRect(x: 0, y: 0, width: Self.windowSize.width, height: y + 8)
     }
 
-    @objc private func sidebarCategoryClicked(_ sender: NSButton) {
-        guard let category = Category(rawValue: sender.tag) else { return }
-        showCategory(category)
-    }
+    /// A rounded, sunken card — icon + category label as its own header row
+    /// (the card takes over the job the sidebar used to do), then the
+    /// existing `build*Pane()` view underneath, sized to its own content
+    /// instead of a fixed guess: `pane(for:)` is built against a tall
+    /// nominal canvas (so none of the seven pane builders had to change),
+    /// then measured by the topmost/bottommost subview it actually placed
+    /// and shifted down into a card sized exactly to that — no per-category
+    /// scrolling, no leftover empty space either.
+    private func buildCard(for category: Category, y: CGFloat) -> NSView {
+        let nominalHeight: CGFloat = 3000
+        contentContainer.frame = NSRect(x: 0, y: 0, width: Self.paneWidth, height: nominalHeight)
+        let paneView = pane(for: category)
+        let minY = paneView.subviews.map(\.frame.minY).min() ?? 0
+        let usedHeight = nominalHeight - minY + 8
+        let shift = nominalHeight - usedHeight
+        for subview in paneView.subviews { subview.frame.origin.y -= shift }
+        paneView.frame = NSRect(x: Self.cardPadding, y: Self.cardPadding, width: Self.paneWidth, height: usedHeight)
 
-    private func showCategory(_ category: Category) {
-        selectedCategory = category
-        for (cat, button) in sidebarButtons {
-            let active = cat == category
-            button.layer?.backgroundColor = active ? DesignTokens.accentSoft.cgColor : NSColor.clear.cgColor
-            button.contentTintColor = active ? DesignTokens.accentInk : .secondaryLabelColor
-        }
-        contentContainer.subviews.forEach { $0.removeFromSuperview() }
-        contentContainer.addSubview(pane(for: category))
+        let headerZone: CGFloat = 42
+        let height = Self.cardPadding + headerZone + usedHeight + Self.cardPadding
+        let card = NSView(frame: NSRect(x: 16, y: y, width: Self.pageWidth, height: height))
+        card.wantsLayer = true
+        card.layer?.backgroundColor = DesignTokens.surfaceSunken.cgColor
+        card.layer?.cornerRadius = DesignTokens.Radius.lg
+        card.layer?.borderWidth = 1
+        card.layer?.borderColor = DesignTokens.borderStrong.withAlphaComponent(0.35).cgColor
+        card.layer?.shadowOpacity = 0.16
+        card.layer?.shadowRadius = 8
+        card.layer?.shadowOffset = CGSize(width: 0, height: -3)
+        card.layer?.shadowColor = NSColor.black.cgColor
+
+        let headerIcon = NSImageView(image: NSImage(systemSymbolName: category.icon, accessibilityDescription: nil) ?? NSImage())
+        headerIcon.contentTintColor = DesignTokens.accentInk
+        headerIcon.frame = NSRect(x: Self.cardPadding, y: height - Self.cardPadding - 20, width: 18, height: 18)
+        card.addSubview(headerIcon)
+
+        let headerLabel = NSTextField(labelWithString: category.label)
+        headerLabel.font = .boldSystemFont(ofSize: 14)
+        headerLabel.frame = NSRect(x: Self.cardPadding + 24, y: height - Self.cardPadding - 22, width: Self.paneWidth - 24, height: 20)
+        card.addSubview(headerLabel)
+
+        card.addSubview(paneView)
+        return card
     }
 
     private func pane(for category: Category) -> NSView {
@@ -179,14 +256,6 @@ final class SettingsWindowController: NSWindowController {
         }
     }
 
-    private func paneTitle(_ text: String, in view: NSView, y: inout CGFloat) {
-        let label = NSTextField(labelWithString: text)
-        label.font = .boldSystemFont(ofSize: 16)
-        label.frame = NSRect(x: 0, y: y - 24, width: contentContainer.frame.width, height: 26)
-        view.addSubview(label)
-        y -= 40
-    }
-
     private func paneDivider(in view: NSView, y: inout CGFloat) {
         let divider = NSBox(frame: NSRect(x: 0, y: y - 9, width: contentContainer.frame.width, height: 1))
         divider.boxType = .separator
@@ -199,7 +268,6 @@ final class SettingsWindowController: NSWindowController {
     private func buildSensitivityPane() -> NSView {
         let view = NSView(frame: contentContainer.bounds)
         var y = contentContainer.frame.height - 24
-        paneTitle(Category.sensitivity.label, in: view, y: &y)
 
         sensitivitySlider.frame = NSRect(x: 0, y: y, width: view.frame.width, height: 20)
         sensitivitySlider.minValue = 0
@@ -253,7 +321,8 @@ final class SettingsWindowController: NSWindowController {
         maxNudgesPerHourStepper.integerValue = settings.sensitivity.maxNudgesPerAppPerHour
         capRow.addSubview(maxNudgesPerHourStepper)
         view.addSubview(capRow)
-        y -= 34
+        y -= 24
+        paneDivider(in: view, y: &y)
 
         updateWordThresholdLabel()
         updateMaxNudgesPerHourLabel()
@@ -366,32 +435,30 @@ final class SettingsWindowController: NSWindowController {
     private func buildStylePane() -> NSView {
         let view = NSView(frame: contentContainer.bounds)
         var y = contentContainer.frame.height - 24
-        paneTitle(Category.style.label, in: view, y: &y)
 
-        let styles: [(NudgeStyle, String, String)] = [
-            (.subtle, L10n.t(.styleSubtleName), L10n.t(.styleSubtleDesc)),
-            (.notable, L10n.t(.styleNotableName), L10n.t(.styleNotableDesc)),
-            (.textfield, L10n.t(.styleTextfieldName), L10n.t(.styleTextfieldDesc)),
-            (.screenBlock, L10n.t(.styleScreenBlockName), L10n.t(.styleScreenBlockDesc))
+        let styles: [(NudgeStyle, String, String, String)] = [
+            (.subtle, "bell", L10n.t(.styleSubtleName), L10n.t(.styleSubtleDesc)),
+            (.notable, "bell.badge.fill", L10n.t(.styleNotableName), L10n.t(.styleNotableDesc)),
+            (.textfield, "character.cursor.ibeam", L10n.t(.styleTextfieldName), L10n.t(.styleTextfieldDesc)),
+            (.screenBlock, "rectangle.fill.on.rectangle.fill", L10n.t(.styleScreenBlockName), L10n.t(.styleScreenBlockDesc))
         ]
-        var buttons: [NSButton] = []
-        for (style, name, description) in styles {
-            let button = NSButton(radioButtonWithTitle: name, target: self, action: #selector(styleRadioChanged(_:)))
-            button.frame = NSRect(x: 0, y: y - 20, width: 130, height: 20)
-            button.tag = NudgeStyle.allCases.firstIndex(of: style) ?? 0
-            button.state = style == settings.style ? .on : .off
-            view.addSubview(button)
-            buttons.append(button)
-
-            let desc = NSTextField(labelWithString: description)
-            desc.font = .systemFont(ofSize: 11)
-            desc.textColor = .secondaryLabelColor
-            desc.frame = NSRect(x: 140, y: y - 20, width: view.frame.width - 140, height: 20)
-            view.addSubview(desc)
-            y -= 30
+        let gap: CGFloat = 12
+        let cardWidth = (view.frame.width - gap * 3) / 4
+        let cardHeight: CGFloat = 130
+        var cards: [StyleCardView] = []
+        for (index, entry) in styles.enumerated() {
+            let (style, icon, name, description) = entry
+            let card = StyleCardView(
+                frame: NSRect(x: CGFloat(index) * (cardWidth + gap), y: y - cardHeight, width: cardWidth, height: cardHeight),
+                icon: icon, title: name, description: description,
+                tag: NudgeStyle.allCases.firstIndex(of: style) ?? 0, target: self, action: #selector(styleCardClicked(_:))
+            )
+            card.setSelected(style == settings.style)
+            view.addSubview(card)
+            cards.append(card)
         }
-        styleRadioButtons = buttons
-        y -= 10
+        styleCards = cards
+        y -= cardHeight + 16
 
         let previewButton = NSButton(title: L10n.t(.previewStyleButton), target: self, action: #selector(previewStyle))
         previewButton.bezelStyle = .rounded
@@ -401,8 +468,8 @@ final class SettingsWindowController: NSWindowController {
         return view
     }
 
-    @objc private func styleRadioChanged(_ sender: NSButton) {
-        styleRadioButtons.forEach { $0.state = ($0 == sender) ? .on : .off }
+    @objc private func styleCardClicked(_ sender: NSButton) {
+        styleCards.forEach { $0.setSelected($0.styleTag == sender.tag) }
         let style = NudgeStyle.allCases[sender.tag]
         settings.style = style
         refreshSimulatorResult()
@@ -419,7 +486,6 @@ final class SettingsWindowController: NSWindowController {
     private func buildAppsPane() -> NSView {
         let view = NSView(frame: contentContainer.bounds)
         var y = contentContainer.frame.height - 24
-        paneTitle(Category.apps.label, in: view, y: &y)
 
         let caption = NSTextField(labelWithString: L10n.t(.exemptAppsCaption))
         caption.font = .systemFont(ofSize: 11)
@@ -432,6 +498,8 @@ final class SettingsWindowController: NSWindowController {
         scrollView.hasVerticalScroller = true
         scrollView.borderType = .bezelBorder
         exemptTableView.headerView = nil
+        exemptTableView.rowHeight = 34
+        exemptTableView.intercellSpacing = NSSize(width: 0, height: 2)
         if exemptTableView.tableColumns.isEmpty {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("bundleID"))
             column.width = 260
@@ -446,14 +514,16 @@ final class SettingsWindowController: NSWindowController {
         let removeButton = NSButton(title: L10n.t(.exemptAppsRemove), target: self, action: #selector(removeSelectedExemption))
         removeButton.frame = NSRect(x: view.frame.width - 80, y: y - 30, width: 80, height: 24)
         view.addSubview(removeButton)
-        y -= 190
+        y -= 198
 
-        addAppPopup = NSPopUpButton(frame: NSRect(x: 0, y: y, width: view.frame.width - 100, height: 26))
+        addAppPopup = NSPopUpButton(frame: NSRect(x: 0, y: y - 28, width: view.frame.width - 100, height: 28))
+        addAppPopup.bezelStyle = .rounded
         refreshAddAppPopup()
         view.addSubview(addAppPopup)
 
         let addButton = NSButton(title: L10n.t(.exemptAppsAdd), target: self, action: #selector(addExemption))
-        addButton.frame = NSRect(x: view.frame.width - 90, y: y, width: 90, height: 24)
+        addButton.bezelStyle = .rounded
+        addButton.frame = NSRect(x: view.frame.width - 90, y: y - 28, width: 90, height: 28)
         view.addSubview(addButton)
 
         return view
@@ -465,9 +535,17 @@ final class SettingsWindowController: NSWindowController {
         if apps.isEmpty {
             addAppPopup.addItem(withTitle: L10n.t(.exemptAppsNoneAvailable))
             addAppPopup.isEnabled = false
-        } else {
-            addAppPopup.addItems(withTitles: apps.map(\.name))
-            addAppPopup.isEnabled = true
+            return
+        }
+        addAppPopup.isEnabled = true
+        for app in apps {
+            let item = NSMenuItem(title: app.name, action: nil, keyEquivalent: "")
+            let resized = NSImage(size: NSSize(width: 16, height: 16))
+            resized.lockFocus()
+            app.icon.draw(in: NSRect(x: 0, y: 0, width: 16, height: 16))
+            resized.unlockFocus()
+            item.image = resized
+            addAppPopup.menu?.addItem(item)
         }
     }
 
@@ -500,7 +578,6 @@ final class SettingsWindowController: NSWindowController {
     private func buildQuietPane() -> NSView {
         let view = NSView(frame: contentContainer.bounds)
         var y = contentContainer.frame.height - 24
-        paneTitle(Category.quiet.label, in: view, y: &y)
 
         let caption = NSTextField(labelWithString: L10n.t(.quietCaption))
         caption.font = .systemFont(ofSize: 11)
@@ -583,7 +660,13 @@ final class SettingsWindowController: NSWindowController {
     private func buildDataPane() -> NSView {
         let view = NSView(frame: contentContainer.bounds)
         var y = contentContainer.frame.height - 24
-        paneTitle(Category.data.label, in: view, y: &y)
+
+        let exportCaption = NSTextField(wrappingLabelWithString: L10n.t(.dataExportCaption))
+        exportCaption.font = .systemFont(ofSize: 11)
+        exportCaption.textColor = .tertiaryLabelColor
+        exportCaption.frame = NSRect(x: 0, y: y - 16, width: view.frame.width, height: 16)
+        view.addSubview(exportCaption)
+        y -= 24
 
         let exportJSONButton = NSButton(title: L10n.t(.dataExportJSON), target: self, action: #selector(exportJSON))
         exportJSONButton.frame = NSRect(x: 0, y: y - 24, width: 180, height: 24)
@@ -592,9 +675,16 @@ final class SettingsWindowController: NSWindowController {
         let exportCSVButton = NSButton(title: L10n.t(.dataExportCSV), target: self, action: #selector(exportCSV))
         exportCSVButton.frame = NSRect(x: 190, y: y - 24, width: 175, height: 24)
         view.addSubview(exportCSVButton)
-        y -= 44
+        y -= 24
 
         paneDivider(in: view, y: &y)
+
+        let eraseCaption = NSTextField(wrappingLabelWithString: L10n.t(.dataEraseCaption))
+        eraseCaption.font = .systemFont(ofSize: 11)
+        eraseCaption.textColor = .tertiaryLabelColor
+        eraseCaption.frame = NSRect(x: 0, y: y - 16, width: view.frame.width, height: 16)
+        view.addSubview(eraseCaption)
+        y -= 24
 
         let eraseButton = NSButton(title: L10n.t(.dataEraseAll), target: self, action: #selector(eraseAllData))
         eraseButton.frame = NSRect(x: 0, y: y - 24, width: 180, height: 24)
@@ -656,64 +746,104 @@ final class SettingsWindowController: NSWindowController {
     private func buildGeneralPane() -> NSView {
         let view = NSView(frame: contentContainer.bounds)
         var y = contentContainer.frame.height - 24
-        paneTitle(Category.general.label, in: view, y: &y)
 
-        launchAtLoginCheckbox.frame = NSRect(x: 0, y: y - 20, width: 300, height: 20)
+        launchAtLoginCheckbox.title = ""
+        launchAtLoginCheckbox.frame = NSRect(x: 0, y: 0, width: 20, height: 20)
         launchAtLoginCheckbox.target = self
         launchAtLoginCheckbox.action = #selector(launchAtLoginChanged)
         launchAtLoginCheckbox.state = LaunchAtLogin.isEnabled ? .on : .off
         launchAtLoginCheckbox.isEnabled = LaunchAtLogin.isAvailable
-        view.addSubview(launchAtLoginCheckbox)
-        y -= 24
-        if !LaunchAtLogin.isAvailable {
-            let hint = NSTextField(labelWithString: L10n.t(.generalLaunchAtLoginHint))
-            hint.font = .systemFont(ofSize: 10)
-            hint.textColor = .secondaryLabelColor
-            hint.frame = NSRect(x: 20, y: y, width: view.frame.width - 20, height: 14)
-            view.addSubview(hint)
-            y -= 20
-        }
-        y -= 14
-
+        settingsRow(icon: "person.crop.circle", title: L10n.t(.generalLaunchAtLogin),
+                    hint: LaunchAtLogin.isAvailable ? nil : L10n.t(.generalLaunchAtLoginHint),
+                    control: launchAtLoginCheckbox, in: view, y: &y)
         paneDivider(in: view, y: &y)
-
-        let hotkeyLabel = NSTextField(labelWithString: L10n.t(.generalEmergencyHotkey))
-        hotkeyLabel.font = .systemFont(ofSize: 12)
-        hotkeyLabel.textColor = .secondaryLabelColor
-        hotkeyLabel.frame = NSRect(x: 0, y: y - 18, width: 220, height: 18)
-        view.addSubview(hotkeyLabel)
 
         let hotkeyBadge = NSTextField(labelWithString: "⌘⇧⌥P")
         hotkeyBadge.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
         hotkeyBadge.textColor = .secondaryLabelColor
-        hotkeyBadge.alignment = .right
-        hotkeyBadge.frame = NSRect(x: view.frame.width - 100, y: y - 18, width: 100, height: 18)
-        view.addSubview(hotkeyBadge)
-        y -= 32
-
+        hotkeyBadge.alignment = .center
+        hotkeyBadge.sizeToFit()
+        settingsRow(icon: "bolt.fill", title: L10n.t(.generalEmergencyHotkey), control: hotkeyBadge, in: view, y: &y)
         paneDivider(in: view, y: &y)
 
-        let languageLabel = NSTextField(labelWithString: L10n.t(.sectionLanguage))
-        languageLabel.font = .systemFont(ofSize: 12)
-        languageLabel.textColor = .secondaryLabelColor
-        languageLabel.frame = NSRect(x: 0, y: y - 18, width: 100, height: 18)
-        view.addSubview(languageLabel)
-
-        languagePopup = NSPopUpButton(frame: NSRect(x: view.frame.width - 180, y: y - 22, width: 180, height: 26))
+        languagePopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 180, height: 26))
         languagePopup.addItems(withTitles: AppLanguage.allCases.map(\.displayName))
         languagePopup.selectItem(at: AppLanguage.allCases.firstIndex(of: Preferences.language) ?? 0)
         languagePopup.target = self
         languagePopup.action = #selector(languageChanged)
-        view.addSubview(languagePopup)
-        y -= 30
+        settingsRow(icon: "globe", title: L10n.t(.sectionLanguage), hint: L10n.t(.languageHint), control: languagePopup, in: view, y: &y)
+        paneDivider(in: view, y: &y)
 
-        let languageHint = NSTextField(labelWithString: L10n.t(.languageHint))
-        languageHint.font = .systemFont(ofSize: 10)
-        languageHint.textColor = .tertiaryLabelColor
-        languageHint.frame = NSRect(x: 0, y: y, width: view.frame.width, height: 14)
-        view.addSubview(languageHint)
+        menuBarIconStylePopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 180, height: 26))
+        menuBarIconStylePopup.addItems(withTitles: MenuBarIconStyle.allCases.map(\.displayName))
+        menuBarIconStylePopup.selectItem(at: MenuBarIconStyle.allCases.firstIndex(of: Preferences.menuBarIconStyle) ?? 0)
+        menuBarIconStylePopup.target = self
+        menuBarIconStylePopup.action = #selector(menuBarIconStyleChanged)
+        settingsRow(icon: "menubar.rectangle", title: L10n.t(.sectionMenuBarIcon), control: menuBarIconStylePopup, in: view, y: &y)
+        paneDivider(in: view, y: &y)
+
+        let trusted = Permissions.isAccessibilityTrusted()
+        let statusLabel = NSTextField(labelWithString: trusted ? L10n.t(.permissionGranted) : L10n.t(.permissionMissing))
+        statusLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        statusLabel.textColor = trusted ? DesignTokens.settled : DesignTokens.danger
+        statusLabel.sizeToFit()
+        accessibilityStatusLabel = statusLabel
+        let control: NSView
+        if trusted {
+            control = statusLabel
+        } else {
+            let openButton = NSButton(title: L10n.t(.onb1Title), target: self, action: #selector(openAccessibilitySettings))
+            openButton.bezelStyle = .rounded
+            openButton.frame = NSRect(x: 0, y: 0, width: 160, height: 24)
+            control = openButton
+        }
+        settingsRow(icon: "hand.raised.fill", title: L10n.t(.sectionAccessibilityPermission), control: control, in: view, y: &y)
 
         return view
+    }
+
+    /// A macOS-System-Settings-style row: a small icon in a tinted rounded
+    /// chip, a label (with an optional secondary hint line underneath), and
+    /// a trailing, vertically-centered control — used throughout the
+    /// General pane instead of ad hoc label+control pairs, per feedback
+    /// that this pane should look more deliberately designed.
+    private func settingsRow(icon: String, title: String, hint: String? = nil, control: NSView, in view: NSView, y: inout CGFloat) {
+        let rowHeight: CGFloat = hint == nil ? 40 : 52
+        let top = y
+
+        let chip = NSView(frame: NSRect(x: 0, y: top - rowHeight + (rowHeight - 26) / 2, width: 26, height: 26))
+        chip.wantsLayer = true
+        chip.layer?.backgroundColor = DesignTokens.accentSoft.cgColor
+        chip.layer?.cornerRadius = 6
+        let iconView = NSImageView(image: NSImage(systemSymbolName: icon, accessibilityDescription: nil) ?? NSImage())
+        iconView.contentTintColor = DesignTokens.accentInk
+        iconView.frame = NSRect(x: 5, y: 5, width: 16, height: 16)
+        chip.addSubview(iconView)
+        view.addSubview(chip)
+
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        let titleY = hint == nil ? top - rowHeight / 2 - 9 : top - 18
+        titleLabel.frame = NSRect(x: 36, y: titleY, width: view.frame.width - 36 - control.frame.width - 12, height: 18)
+        view.addSubview(titleLabel)
+
+        if let hint {
+            let hintLabel = NSTextField(labelWithString: hint)
+            hintLabel.font = .systemFont(ofSize: 10)
+            hintLabel.textColor = .tertiaryLabelColor
+            hintLabel.frame = NSRect(x: 36, y: top - rowHeight + 6, width: view.frame.width - 36, height: 14)
+            view.addSubview(hintLabel)
+        }
+
+        control.frame.origin = NSPoint(x: view.frame.width - control.frame.width, y: top - rowHeight / 2 - control.frame.height / 2)
+        view.addSubview(control)
+
+        y -= rowHeight
+    }
+
+    @objc private func openAccessibilitySettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
+        NSWorkspace.shared.open(url)
     }
 
     @objc private func launchAtLoginChanged() {
@@ -724,18 +854,20 @@ final class SettingsWindowController: NSWindowController {
         }
     }
 
-    /// Changing this rebuilds the whole window rather than just re-reading
+    /// Changing this rebuilds the whole page rather than just re-reading
     /// labels in place — simplest way to guarantee every string on screen
-    /// (sidebar included) picks up the new language immediately, matching
-    /// how `showCategory` already rebuilds a pane's content wholesale.
+    /// (card headers included) picks up the new language immediately.
     @objc private func languageChanged() {
         Preferences.language = AppLanguage.allCases[languagePopup.indexOfSelectedItem]
         TLog.notice(.settings, "language changed", fields: ["language": Preferences.language.rawValue])
         window?.title = L10n.t(.settingsWindowTitle)
-        for (category, button) in sidebarButtons {
-            button.title = "  \(category.label)"
-        }
-        showCategory(selectedCategory)
+        rebuildPage()
+    }
+
+    @objc private func menuBarIconStyleChanged() {
+        Preferences.menuBarIconStyle = MenuBarIconStyle.allCases[menuBarIconStylePopup.indexOfSelectedItem]
+        TLog.notice(.settings, "menu bar icon style changed", fields: ["style": Preferences.menuBarIconStyle.rawValue])
+        onMenuBarIconStyleChanged()
     }
 
     // MARK: - Lizenz
@@ -743,7 +875,6 @@ final class SettingsWindowController: NSWindowController {
     private func buildLicensePane() -> NSView {
         let view = NSView(frame: contentContainer.bounds)
         var y = contentContainer.frame.height - 24
-        paneTitle(Category.license.label, in: view, y: &y)
 
         let section = LicenseSectionView(frame: NSRect(x: 0, y: y - 220, width: view.frame.width, height: 220))
         view.addSubview(section)
@@ -755,20 +886,119 @@ final class SettingsWindowController: NSWindowController {
 extension SettingsWindowController: NSTableViewDataSource, NSTableViewDelegate {
     func numberOfRows(in tableView: NSTableView) -> Int { exemptListSorted.count }
 
+    /// One row = the app's real icon and display name (resolved via
+    /// `resolvedAppInfo`), with the bundle ID underneath in small type —
+    /// replaces the earlier plain-bundle-ID row, which was accurate but
+    /// unreadable at a glance.
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-        let identifier = NSUserInterfaceItemIdentifier("cell")
-        let cell = tableView.makeView(withIdentifier: identifier, owner: self) as? NSTextField ?? {
-            let field = NSTextField(labelWithString: "")
-            field.identifier = identifier
-            return field
-        }()
-        cell.stringValue = exemptListSorted[safe: row] ?? ""
-        return cell
+        guard let bundleID = exemptListSorted[safe: row] else { return nil }
+        let info = resolvedAppInfo(bundleID: bundleID)
+
+        let identifier = NSUserInterfaceItemIdentifier("exemptAppCell")
+        let container = tableView.makeView(withIdentifier: identifier, owner: self) as? ExemptAppCellView ?? ExemptAppCellView(identifier: identifier)
+        container.configure(icon: info.icon, name: info.name, bundleID: bundleID, resolved: info.resolved)
+        return container
+    }
+}
+
+/// Icon + name + bundle-ID row for the "Ausgenommene Apps" table.
+private final class ExemptAppCellView: NSTableCellView {
+    private let icon = NSImageView()
+    private let nameLabel = NSTextField(labelWithString: "")
+    private let bundleIDLabel = NSTextField(labelWithString: "")
+
+    init(identifier: NSUserInterfaceItemIdentifier) {
+        super.init(frame: .zero)
+        self.identifier = identifier
+
+        icon.frame = NSRect(x: 4, y: 7, width: 20, height: 20)
+        addSubview(icon)
+
+        nameLabel.font = .systemFont(ofSize: 12, weight: .medium)
+        nameLabel.frame = NSRect(x: 32, y: 17, width: 220, height: 16)
+        addSubview(nameLabel)
+
+        bundleIDLabel.font = .systemFont(ofSize: 10)
+        bundleIDLabel.textColor = .tertiaryLabelColor
+        bundleIDLabel.frame = NSRect(x: 32, y: 3, width: 220, height: 14)
+        addSubview(bundleIDLabel)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(icon iconImage: NSImage, name: String, bundleID: String, resolved: Bool) {
+        icon.image = iconImage
+        icon.contentTintColor = resolved ? nil : .tertiaryLabelColor
+        nameLabel.stringValue = name
+        nameLabel.textColor = resolved ? .labelColor : .tertiaryLabelColor
+        bundleIDLabel.stringValue = resolved ? bundleID : "\(bundleID) — \(L10n.t(.exemptAppsNotInstalled))"
+        toolTip = resolved ? nil : L10n.t(.exemptAppsNotInstalled)
     }
 }
 
 private extension Array {
     subscript(safe index: Int) -> Element? {
         indices.contains(index) ? self[index] : nil
+    }
+}
+
+/// A top-down coordinate NSView, used as the settings page's scroll
+/// document view so cards can be stacked with a simple increasing `y`
+/// cursor instead of the bottom-up math AppKit views default to.
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+/// One selectable card in the "Hinweisstil" 4-up picker — icon, title,
+/// description, and a highlighted border/background when selected.
+/// Replaces the earlier radio-button + description-text row list per
+/// feedback that the style choice should read as cards, not a form.
+private final class StyleCardView: NSView {
+    let styleTag: Int
+    private let overlay: NSButton
+
+    init(frame: NSRect, icon: String, title: String, description: String, tag: Int, target: AnyObject, action: Selector) {
+        self.styleTag = tag
+        overlay = NSButton(frame: NSRect(origin: .zero, size: frame.size))
+        super.init(frame: frame)
+
+        wantsLayer = true
+        layer?.cornerRadius = DesignTokens.Radius.md
+        layer?.borderWidth = 1.5
+
+        let iconView = NSImageView(image: NSImage(systemSymbolName: icon, accessibilityDescription: nil) ?? NSImage())
+        iconView.contentTintColor = DesignTokens.accentInk
+        iconView.frame = NSRect(x: 12, y: frame.height - 34, width: 22, height: 22)
+        addSubview(iconView)
+
+        let titleLabel = NSTextField(labelWithString: title)
+        titleLabel.font = .boldSystemFont(ofSize: 13)
+        titleLabel.frame = NSRect(x: 12, y: frame.height - 58, width: frame.width - 24, height: 18)
+        addSubview(titleLabel)
+
+        let descLabel = NSTextField(wrappingLabelWithString: description)
+        descLabel.font = .systemFont(ofSize: 11)
+        descLabel.textColor = .secondaryLabelColor
+        descLabel.frame = NSRect(x: 12, y: 10, width: frame.width - 24, height: frame.height - 68)
+        addSubview(descLabel)
+
+        overlay.title = ""
+        overlay.isBordered = false
+        overlay.bezelStyle = .regularSquare
+        overlay.tag = tag
+        overlay.target = target
+        overlay.action = action
+        overlay.contentTintColor = .clear
+        overlay.frame = NSRect(origin: .zero, size: frame.size)
+        addSubview(overlay)
+
+        setSelected(false)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func setSelected(_ selected: Bool) {
+        layer?.backgroundColor = (selected ? DesignTokens.accentSoft : DesignTokens.surfaceSunken).cgColor
+        layer?.borderColor = (selected ? DesignTokens.accent : NSColor.clear).cgColor
     }
 }
