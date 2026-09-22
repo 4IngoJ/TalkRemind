@@ -10,4 +10,5 @@ DerivedData/
 *.xcarchive
 docs/detection-matrix.md.local
 *.dmg
+*.zip
 /dist/
