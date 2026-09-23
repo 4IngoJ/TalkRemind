@@ -29,7 +29,13 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
     private var globalClickMonitor: Any?
     private var localClickMonitor: Any?
 
-    private static let contentSize = NSSize(width: 300, height: 436)
+    private let tabControl = NSSegmentedControl()
+    private let statsPageView = NSView()
+    private let appsPageView = NSView()
+    private let appsRangeControl = NSSegmentedControl()
+    private let appsRowsContainer = NSView()
+
+    private static let contentSize = NSSize(width: 300, height: 470)
     private static let donutSize: CGFloat = 140
 
     init(
@@ -74,40 +80,76 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
 
         y = addDivider(to: container, y: y)
 
+        tabControl.segmentCount = 2
+        tabControl.setLabel(L10n.t(.statsTabOverview), forSegment: 0)
+        tabControl.setLabel(L10n.t(.statsTabApps), forSegment: 1)
+        tabControl.trackingMode = .selectOne
+        tabControl.selectedSegment = 0
+        tabControl.target = self
+        tabControl.action = #selector(tabChanged(_:))
+        tabControl.frame = NSRect(x: 16, y: y - 24, width: 268, height: 24)
+        container.addSubview(tabControl)
+        y -= 32
+
+        let pageBottom: CGFloat = 8
+        let pageHeight = y - pageBottom
+        statsPageView.frame = NSRect(x: 0, y: pageBottom, width: Self.contentSize.width, height: pageHeight)
+        appsPageView.frame = statsPageView.frame
+        appsPageView.isHidden = true
+        container.addSubview(statsPageView)
+        container.addSubview(appsPageView)
+
+        var sy = pageHeight
+
         let donutCaption = NSTextField(labelWithString: L10n.t(.statsShareToday))
         donutCaption.font = .systemFont(ofSize: 12)
         donutCaption.textColor = .secondaryLabelColor
         donutCaption.alignment = .center
-        donutCaption.frame = NSRect(x: 16, y: y - 16, width: 268, height: 16)
-        container.addSubview(donutCaption)
-        y -= 22
+        donutCaption.frame = NSRect(x: 16, y: sy - 16, width: 268, height: 16)
+        statsPageView.addSubview(donutCaption)
+        sy -= 22
 
-        donutChart.frame = NSRect(x: (Self.contentSize.width - Self.donutSize) / 2, y: y - Self.donutSize, width: Self.donutSize, height: Self.donutSize)
-        container.addSubview(donutChart)
+        donutChart.frame = NSRect(x: (Self.contentSize.width - Self.donutSize) / 2, y: sy - Self.donutSize, width: Self.donutSize, height: Self.donutSize)
+        statsPageView.addSubview(donutChart)
         shareLabel.font = .monospacedSystemFont(ofSize: 30, weight: .semibold)
         shareLabel.alignment = .center
         shareLabel.frame = NSRect(x: 0, y: Self.donutSize / 2 - 18, width: Self.donutSize, height: 36)
         donutChart.addSubview(shareLabel)
-        y -= Self.donutSize + 8
+        sy -= Self.donutSize + 8
 
         shareDetail.font = .systemFont(ofSize: 11)
         shareDetail.textColor = .tertiaryLabelColor
         shareDetail.alignment = .center
-        shareDetail.frame = NSRect(x: 16, y: y - 14, width: 268, height: 14)
-        container.addSubview(shareDetail)
-        y -= 22
+        shareDetail.frame = NSRect(x: 16, y: sy - 14, width: 268, height: 14)
+        statsPageView.addSubview(shareDetail)
+        sy -= 22
 
-        y = addDivider(to: container, y: y)
+        sy = addDivider(to: statsPageView, y: sy)
 
         let trendCaption = NSTextField(labelWithString: L10n.t(.statsWeekTrend))
         trendCaption.font = .systemFont(ofSize: 12)
         trendCaption.textColor = .secondaryLabelColor
-        trendCaption.frame = NSRect(x: 16, y: y - 16, width: 268, height: 16)
-        container.addSubview(trendCaption)
-        y -= 22
+        trendCaption.frame = NSRect(x: 16, y: sy - 16, width: 268, height: 16)
+        statsPageView.addSubview(trendCaption)
+        sy -= 22
 
-        trendChart.frame = NSRect(x: 16, y: y - 110, width: 268, height: 110)
-        container.addSubview(trendChart)
+        trendChart.frame = NSRect(x: 16, y: sy - 110, width: 268, height: 110)
+        statsPageView.addSubview(trendChart)
+
+        var ay = pageHeight
+        appsRangeControl.segmentCount = 2
+        appsRangeControl.setLabel(L10n.t(.statsAppsRangeToday), forSegment: 0)
+        appsRangeControl.setLabel(L10n.t(.statsAppsRangeWeek), forSegment: 1)
+        appsRangeControl.trackingMode = .selectOne
+        appsRangeControl.selectedSegment = 0
+        appsRangeControl.target = self
+        appsRangeControl.action = #selector(appsRangeChanged)
+        appsRangeControl.frame = NSRect(x: 16, y: ay - 24, width: 268, height: 24)
+        appsPageView.addSubview(appsRangeControl)
+        ay -= 32
+
+        appsRowsContainer.frame = NSRect(x: 16, y: 0, width: 268, height: ay)
+        appsPageView.addSubview(appsRowsContainer)
 
         popover.contentSize = container.frame.size
         popover.behavior = .transient
@@ -202,7 +244,79 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         self.database = database
     }
 
+    @objc private func tabChanged(_ sender: NSSegmentedControl) {
+        let showApps = sender.selectedSegment == 1
+        statsPageView.isHidden = showApps
+        appsPageView.isHidden = !showApps
+        if showApps { refreshApps() }
+    }
+
+    @objc private func appsRangeChanged() {
+        refreshApps()
+    }
+
+    /// Rebuilds the row list on every call rather than diffing — same
+    /// pattern `LicenseSectionView.refresh()` uses, and this only runs on
+    /// a tab/range switch or popover open, never on a hot path.
+    private func refreshApps() {
+        appsRowsContainer.subviews.forEach { $0.removeFromSuperview() }
+
+        let since: Date = appsRangeControl.selectedSegment == 0
+            ? Calendar.current.startOfDay(for: Date())
+            : Date().addingTimeInterval(-7 * 86400)
+        let counts = database?.nudgeCountsByApp(since: since) ?? []
+
+        guard !counts.isEmpty else {
+            let empty = NSTextField(wrappingLabelWithString: L10n.t(.statsAppsEmpty))
+            empty.font = .systemFont(ofSize: 12)
+            empty.textColor = .tertiaryLabelColor
+            empty.alignment = .center
+            empty.frame = NSRect(x: 0, y: appsRowsContainer.frame.height - 48, width: appsRowsContainer.frame.width, height: 32)
+            appsRowsContainer.addSubview(empty)
+            return
+        }
+
+        let rowHeight: CGFloat = 28
+        var rowY = appsRowsContainer.frame.height - rowHeight
+        for entry in counts.prefix(8) {
+            let info = Self.resolvedAppDisplay(bundleID: entry.bundleID)
+
+            let iconView = NSImageView(image: info.icon)
+            iconView.frame = NSRect(x: 0, y: rowY + (rowHeight - 18) / 2, width: 18, height: 18)
+            appsRowsContainer.addSubview(iconView)
+
+            let nameLabel = NSTextField(labelWithString: info.name)
+            nameLabel.font = .systemFont(ofSize: 12)
+            nameLabel.lineBreakMode = .byTruncatingTail
+            nameLabel.frame = NSRect(x: 26, y: rowY + (rowHeight - 16) / 2, width: appsRowsContainer.frame.width - 26 - 46, height: 16)
+            appsRowsContainer.addSubview(nameLabel)
+
+            let countLabel = NSTextField(labelWithString: "\(entry.count)x")
+            countLabel.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
+            countLabel.textColor = .secondaryLabelColor
+            countLabel.alignment = .right
+            countLabel.frame = NSRect(x: appsRowsContainer.frame.width - 46, y: rowY + (rowHeight - 16) / 2, width: 46, height: 16)
+            appsRowsContainer.addSubview(countLabel)
+
+            rowY -= rowHeight
+        }
+    }
+
+    /// Same Launch-Services lookup `SettingsWindowController.resolvedAppInfo`
+    /// uses for the exempt-apps list, kept local here since it's the only
+    /// other call site and doesn't warrant a shared utility for two callers.
+    private static func resolvedAppDisplay(bundleID: String) -> (name: String, icon: NSImage) {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
+            return (bundleID, NSImage(systemSymbolName: "app.dashed", accessibilityDescription: nil) ?? NSImage())
+        }
+        let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        return (name, NSWorkspace.shared.icon(forFile: url.path))
+    }
+
     func show(relativeTo rect: NSRect, of view: NSView) {
+        tabControl.selectedSegment = 0
+        statsPageView.isHidden = false
+        appsPageView.isHidden = true
         refresh()
         popover.show(relativeTo: rect, of: view, preferredEdge: .minY)
 

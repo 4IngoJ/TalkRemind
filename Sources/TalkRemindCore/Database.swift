@@ -387,6 +387,29 @@ public final class TalkRemindDatabase {
         }
     }
 
+    public struct AppNudgeCount {
+        public let bundleID: String
+        public let count: Int
+    }
+
+    /// Stats-popover "Apps" tab: how many times each app got nudged since
+    /// `since`, most-nudged first — `since` is the caller's choice of
+    /// "today" (`Calendar.startOfDay`) or "7 days ago", same today/week
+    /// split `todaysTotals`/`weeklyTotals` already use.
+    public func nudgeCountsByApp(since: Date) -> [AppNudgeCount] {
+        do {
+            return try dbQueue.read { db in
+                let rows = try Row.fetchAll(db, sql:
+                    "SELECT bundle_id, COUNT(*) as cnt FROM nudges WHERE at >= ? GROUP BY bundle_id ORDER BY cnt DESC",
+                    arguments: [since.timeIntervalSince1970])
+                return rows.map { AppNudgeCount(bundleID: $0["bundle_id"], count: $0["cnt"]) }
+            }
+        } catch {
+            TLog.error(.stats, "failed to read nudge counts by app", fields: ["error": String(describing: error)])
+            return []
+        }
+    }
+
     /// F-SET-3: fetch the last N days of raw typing_runs rows for the
     /// Rückspiel-Simulator to replay through TriggerEvaluator unchanged.
     public func recentTypingRuns(days: Int = 7, now: Date = Date()) -> [TypingRun] {

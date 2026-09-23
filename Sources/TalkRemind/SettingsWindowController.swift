@@ -188,7 +188,17 @@ final class SettingsWindowController: NSWindowController {
         subtitleLabel.alignment = .center
         subtitleLabel.frame = NSRect(x: 0, y: y, width: Self.windowSize.width, height: 18)
         pageContent.addSubview(subtitleLabel)
-        y += 36
+        y += 20
+
+        let versionText = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
+            .map { String(format: L10n.t(.settingsVersionFormat), $0) } ?? L10n.t(.settingsVersionDevBuild)
+        let versionLabel = NSTextField(labelWithString: versionText)
+        versionLabel.font = .systemFont(ofSize: 11)
+        versionLabel.textColor = .tertiaryLabelColor
+        versionLabel.alignment = .center
+        versionLabel.frame = NSRect(x: 0, y: y, width: Self.windowSize.width, height: 14)
+        pageContent.addSubview(versionLabel)
+        y += 30
 
         for category in Category.allCases {
             let card = buildCard(for: category, y: y)

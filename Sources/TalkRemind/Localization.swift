@@ -105,6 +105,8 @@ enum L10n {
         case statsDatabaseUnavailable, statsSeeDiagnostics
         case statsShareToday, statsShareDetailFormat, statsWeekTrend
         case statsStreak, statsStreakBadgeFormat, statsSettingsLink
+        case statsTabOverview, statsTabApps, statsAppsRangeToday, statsAppsRangeWeek, statsAppsEmpty
+        case settingsVersionFormat, settingsVersionDevBuild
 
         // Diagnostics
         case diagnosticsWindowTitle, diagnosticsColTime, diagnosticsColApp, diagnosticsColChars, diagnosticsColResult
@@ -266,6 +268,13 @@ enum L10n {
         .statsShareToday: [.de: "Diktat-Anteil heute", .en: "Dictation Share Today", .fr: "Part de dictée aujourd'hui", .es: "Proporción de dictado hoy", .it: "Quota di dettatura oggi", .pt: "Parcela de ditado hoje"],
         .statsShareDetailFormat: [.de: "%d diktiert · %d getippt", .en: "%d dictated · %d typed", .fr: "%d dicté · %d tapé", .es: "%d dictado · %d escrito", .it: "%d dettato · %d digitato", .pt: "%d ditado · %d digitado"],
         .statsWeekTrend: [.de: "Wochenverlauf", .en: "Week Trend", .fr: "Évolution hebdomadaire", .es: "Tendencia semanal", .it: "Andamento settimanale", .pt: "Tendência semanal"],
+        .statsTabOverview: [.de: "Übersicht", .en: "Overview", .fr: "Aperçu", .es: "Resumen", .it: "Panoramica", .pt: "Visão geral"],
+        .statsTabApps: [.de: "Apps", .en: "Apps", .fr: "Applis", .es: "Apps", .it: "App", .pt: "Apps"],
+        .statsAppsRangeToday: [.de: "Heute", .en: "Today", .fr: "Aujourd'hui", .es: "Hoy", .it: "Oggi", .pt: "Hoje"],
+        .statsAppsRangeWeek: [.de: "7 Tage", .en: "7 days", .fr: "7 jours", .es: "7 días", .it: "7 giorni", .pt: "7 dias"],
+        .statsAppsEmpty: [.de: "Noch keine Hinweise in diesem Zeitraum.", .en: "No nudges yet in this range.", .fr: "Encore aucun rappel sur cette période.", .es: "Aún no hay avisos en este período.", .it: "Ancora nessun promemoria in questo periodo.", .pt: "Ainda sem lembretes neste período."],
+        .settingsVersionFormat: [.de: "Version %@", .en: "Version %@", .fr: "Version %@", .es: "Versión %@", .it: "Versione %@", .pt: "Versão %@"],
+        .settingsVersionDevBuild: [.de: "Entwicklungs-Build", .en: "Development build", .fr: "Build de développement", .es: "Compilación de desarrollo", .it: "Build di sviluppo", .pt: "Compilação de desenvolvimento"],
         .statsStreak: [.de: "Serie", .en: "Streak", .fr: "Série", .es: "Racha", .it: "Serie", .pt: "Sequência"],
         .statsStreakBadgeFormat: [.de: "%d Tage über deinem Ziel", .en: "%d days above your goal", .fr: "%d jours au-dessus de votre objectif", .es: "%d días por encima de tu objetivo", .it: "%d giorni sopra il tuo obiettivo", .pt: "%d dias acima da sua meta"],
         .statsSettingsLink: [.de: "Einstellungen", .en: "Preferences", .fr: "Réglages", .es: "Preferencias", .it: "Preferenze", .pt: "Preferências"],
