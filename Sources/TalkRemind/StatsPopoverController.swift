@@ -80,6 +80,37 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
 
         y = addDivider(to: container, y: y)
 
+        // Donut (today's share) is permanent — it never toggles away, only
+        // the section below it swaps between the week trend and the apps
+        // list, per feedback that the donut disappearing behind a tab felt
+        // wrong for the number people check most often.
+        let donutCaption = NSTextField(labelWithString: L10n.t(.statsShareToday))
+        donutCaption.font = .systemFont(ofSize: 12)
+        donutCaption.textColor = .secondaryLabelColor
+        donutCaption.alignment = .center
+        donutCaption.frame = NSRect(x: 16, y: y - 16, width: 268, height: 16)
+        container.addSubview(donutCaption)
+        y -= 22
+
+        donutChart.frame = NSRect(x: (Self.contentSize.width - Self.donutSize) / 2, y: y - Self.donutSize, width: Self.donutSize, height: Self.donutSize)
+        container.addSubview(donutChart)
+        shareLabel.font = .monospacedSystemFont(ofSize: 30, weight: .semibold)
+        shareLabel.alignment = .center
+        shareLabel.frame = NSRect(x: 0, y: Self.donutSize / 2 - 18, width: Self.donutSize, height: 36)
+        donutChart.addSubview(shareLabel)
+        y -= Self.donutSize + 8
+
+        shareDetail.font = .systemFont(ofSize: 11)
+        shareDetail.textColor = .tertiaryLabelColor
+        shareDetail.alignment = .center
+        shareDetail.frame = NSRect(x: 16, y: y - 14, width: 268, height: 14)
+        container.addSubview(shareDetail)
+        y -= 22
+
+        y = addDivider(to: container, y: y)
+
+        // The toggle takes the "Wochenverlauf" caption's old spot directly —
+        // it IS the section header now, not a control floating above one.
         tabControl.segmentCount = 2
         tabControl.setLabel(L10n.t(.statsTabOverview), forSegment: 0)
         tabControl.setLabel(L10n.t(.statsTabApps), forSegment: 1)
@@ -87,6 +118,8 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         tabControl.selectedSegment = 0
         tabControl.target = self
         tabControl.action = #selector(tabChanged(_:))
+        tabControl.segmentStyle = .capsule
+        tabControl.selectedSegmentBezelColor = DesignTokens.accent
         tabControl.frame = NSRect(x: 16, y: y - 24, width: 268, height: 24)
         container.addSubview(tabControl)
         y -= 32
@@ -99,41 +132,7 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         container.addSubview(statsPageView)
         container.addSubview(appsPageView)
 
-        var sy = pageHeight
-
-        let donutCaption = NSTextField(labelWithString: L10n.t(.statsShareToday))
-        donutCaption.font = .systemFont(ofSize: 12)
-        donutCaption.textColor = .secondaryLabelColor
-        donutCaption.alignment = .center
-        donutCaption.frame = NSRect(x: 16, y: sy - 16, width: 268, height: 16)
-        statsPageView.addSubview(donutCaption)
-        sy -= 22
-
-        donutChart.frame = NSRect(x: (Self.contentSize.width - Self.donutSize) / 2, y: sy - Self.donutSize, width: Self.donutSize, height: Self.donutSize)
-        statsPageView.addSubview(donutChart)
-        shareLabel.font = .monospacedSystemFont(ofSize: 30, weight: .semibold)
-        shareLabel.alignment = .center
-        shareLabel.frame = NSRect(x: 0, y: Self.donutSize / 2 - 18, width: Self.donutSize, height: 36)
-        donutChart.addSubview(shareLabel)
-        sy -= Self.donutSize + 8
-
-        shareDetail.font = .systemFont(ofSize: 11)
-        shareDetail.textColor = .tertiaryLabelColor
-        shareDetail.alignment = .center
-        shareDetail.frame = NSRect(x: 16, y: sy - 14, width: 268, height: 14)
-        statsPageView.addSubview(shareDetail)
-        sy -= 22
-
-        sy = addDivider(to: statsPageView, y: sy)
-
-        let trendCaption = NSTextField(labelWithString: L10n.t(.statsWeekTrend))
-        trendCaption.font = .systemFont(ofSize: 12)
-        trendCaption.textColor = .secondaryLabelColor
-        trendCaption.frame = NSRect(x: 16, y: sy - 16, width: 268, height: 16)
-        statsPageView.addSubview(trendCaption)
-        sy -= 22
-
-        trendChart.frame = NSRect(x: 16, y: sy - 110, width: 268, height: 110)
+        trendChart.frame = NSRect(x: 16, y: 0, width: 268, height: pageHeight)
         statsPageView.addSubview(trendChart)
 
         var ay = pageHeight
@@ -144,6 +143,8 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         appsRangeControl.selectedSegment = 0
         appsRangeControl.target = self
         appsRangeControl.action = #selector(appsRangeChanged)
+        appsRangeControl.segmentStyle = .capsule
+        appsRangeControl.selectedSegmentBezelColor = DesignTokens.accentInk
         appsRangeControl.frame = NSRect(x: 16, y: ay - 24, width: 268, height: 24)
         appsPageView.addSubview(appsRangeControl)
         ay -= 32
