@@ -33,7 +33,8 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
     private let statsPageView = NSView()
     private let appsPageView = NSView()
     private let appsRangeControl = NSSegmentedControl()
-    private let appsRowsContainer = NSView()
+    private let appsScrollView = NSScrollView()
+    private let appsRowsContainer = FlippedContainerView()
 
     private static let contentSize = NSSize(width: 300, height: 470)
     private static let donutSize: CGFloat = 140
@@ -135,6 +136,9 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         trendChart.frame = NSRect(x: 16, y: 0, width: 268, height: pageHeight)
         statsPageView.addSubview(trendChart)
 
+        // Smaller and lighter than the primary Übersicht/Apps toggle on
+        // purpose — same full-size capsule twice in a row read as two
+        // competing controls stacked on each other (V0.9 feedback).
         var ay = pageHeight
         appsRangeControl.segmentCount = 2
         appsRangeControl.setLabel(L10n.t(.statsAppsRangeToday), forSegment: 0)
@@ -144,13 +148,19 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         appsRangeControl.target = self
         appsRangeControl.action = #selector(appsRangeChanged)
         appsRangeControl.segmentStyle = .capsule
-        appsRangeControl.selectedSegmentBezelColor = DesignTokens.accentInk
-        appsRangeControl.frame = NSRect(x: 16, y: ay - 24, width: 268, height: 24)
+        appsRangeControl.controlSize = .small
+        appsRangeControl.font = .systemFont(ofSize: 11)
+        appsRangeControl.selectedSegmentBezelColor = DesignTokens.accentSoft
+        appsRangeControl.frame = NSRect(x: 16, y: ay - 20, width: 140, height: 20)
         appsPageView.addSubview(appsRangeControl)
-        ay -= 32
+        ay -= 28
 
-        appsRowsContainer.frame = NSRect(x: 16, y: 0, width: 268, height: ay)
-        appsPageView.addSubview(appsRowsContainer)
+        appsScrollView.frame = NSRect(x: 16, y: 0, width: 268, height: ay)
+        appsScrollView.hasVerticalScroller = true
+        appsScrollView.drawsBackground = false
+        appsScrollView.documentView = appsRowsContainer
+        appsRowsContainer.frame = NSRect(x: 0, y: 0, width: 268, height: ay)
+        appsPageView.addSubview(appsScrollView)
 
         popover.contentSize = container.frame.size
         popover.behavior = .transient
@@ -256,9 +266,14 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         refreshApps()
     }
 
+    private static let maxAppRows = 15
+
     /// Rebuilds the row list on every call rather than diffing — same
     /// pattern `LicenseSectionView.refresh()` uses, and this only runs on
     /// a tab/range switch or popover open, never on a hot path.
+    /// `appsRowsContainer` is flipped (row 0 at the top) so growing its
+    /// height for more rows never has to re-flow rows already placed, and
+    /// the scroll view naturally starts scrolled to the top.
     private func refreshApps() {
         appsRowsContainer.subviews.forEach { $0.removeFromSuperview() }
 
@@ -266,20 +281,25 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
             ? Calendar.current.startOfDay(for: Date())
             : Date().addingTimeInterval(-7 * 86400)
         let counts = database?.nudgeCountsByApp(since: since) ?? []
+        let viewportHeight = appsScrollView.contentSize.height
 
         guard !counts.isEmpty else {
+            appsRowsContainer.frame.size.height = viewportHeight
             let empty = NSTextField(wrappingLabelWithString: L10n.t(.statsAppsEmpty))
             empty.font = .systemFont(ofSize: 12)
             empty.textColor = .tertiaryLabelColor
             empty.alignment = .center
-            empty.frame = NSRect(x: 0, y: appsRowsContainer.frame.height - 48, width: appsRowsContainer.frame.width, height: 32)
+            empty.frame = NSRect(x: 0, y: 24, width: appsRowsContainer.frame.width, height: 32)
             appsRowsContainer.addSubview(empty)
             return
         }
 
         let rowHeight: CGFloat = 28
-        var rowY = appsRowsContainer.frame.height - rowHeight
-        for entry in counts.prefix(8) {
+        let rows = Array(counts.prefix(Self.maxAppRows))
+        appsRowsContainer.frame.size.height = max(viewportHeight, CGFloat(rows.count) * rowHeight)
+
+        for (index, entry) in rows.enumerated() {
+            let rowY = CGFloat(index) * rowHeight
             let info = Self.resolvedAppDisplay(bundleID: entry.bundleID)
 
             let iconView = NSImageView(image: info.icon)
@@ -298,8 +318,6 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
             countLabel.alignment = .right
             countLabel.frame = NSRect(x: appsRowsContainer.frame.width - 46, y: rowY + (rowHeight - 16) / 2, width: 46, height: 16)
             appsRowsContainer.addSubview(countLabel)
-
-            rowY -= rowHeight
         }
     }
 
@@ -372,6 +390,12 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         trendChart.points = days.map { CGFloat($0.dictationShare ?? 0) }
         trendChart.labels = days.map { String(formatter.string(from: $0.date).prefix(2)).uppercased() }
     }
+}
+
+/// Backs the scrollable apps list — flipped so row 0 sits at the top and a
+/// taller document (more rows) never shifts rows already laid out.
+private final class FlippedContainerView: NSView {
+    override var isFlipped: Bool { true }
 }
 
 /// A large ring gauge for "share of today's writing done by dictation" —
