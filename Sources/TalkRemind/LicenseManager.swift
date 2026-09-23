@@ -7,7 +7,7 @@ import Foundation
 enum LemonSqueezyConfig {
     static let checkoutURLString = "https://4ingoj.lemonsqueezy.com/checkout/buy/e41d805f-da5a-44f1-b200-539884c56627"
     static let variantId = "2129273"
-    static let priceDisplay = "4,99 €"
+    static let priceDisplay = "6,99 €"
 }
 
 enum LicenseStatus: Equatable {
