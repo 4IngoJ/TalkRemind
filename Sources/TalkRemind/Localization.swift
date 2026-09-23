@@ -105,7 +105,7 @@ enum L10n {
         case statsDatabaseUnavailable, statsSeeDiagnostics
         case statsShareToday, statsShareDetailFormat, statsWeekTrend
         case statsStreak, statsStreakBadgeFormat, statsSettingsLink
-        case statsTabOverview, statsTabApps, statsAppsRangeToday, statsAppsRangeWeek, statsAppsEmpty
+        case statsTabOverview, statsTabReminded, statsAppsCaption, statsAppsRangeToday, statsAppsRangeWeek, statsAppsEmpty
         case settingsVersionFormat, settingsVersionDevBuild
 
         // Diagnostics
@@ -269,7 +269,8 @@ enum L10n {
         .statsShareDetailFormat: [.de: "%d diktiert · %d getippt", .en: "%d dictated · %d typed", .fr: "%d dicté · %d tapé", .es: "%d dictado · %d escrito", .it: "%d dettato · %d digitato", .pt: "%d ditado · %d digitado"],
         .statsWeekTrend: [.de: "Wochenverlauf", .en: "Week Trend", .fr: "Évolution hebdomadaire", .es: "Tendencia semanal", .it: "Andamento settimanale", .pt: "Tendência semanal"],
         .statsTabOverview: [.de: "Übersicht", .en: "Overview", .fr: "Aperçu", .es: "Resumen", .it: "Panoramica", .pt: "Visão geral"],
-        .statsTabApps: [.de: "Apps", .en: "Apps", .fr: "Applis", .es: "Apps", .it: "App", .pt: "Apps"],
+        .statsTabReminded: [.de: "Erinnert", .en: "Reminded", .fr: "Rappels", .es: "Recordatorios", .it: "Promemoria", .pt: "Lembretes"],
+        .statsAppsCaption: [.de: "Wie oft TalkRemind dich je App ans Diktieren erinnert hat.", .en: "How often TalkRemind reminded you to dictate, per app.", .fr: "Le nombre de rappels de TalkRemind par appli.", .es: "Cuántas veces TalkRemind te recordó dictar, por app.", .it: "Quante volte TalkRemind ti ha ricordato di dettare, per app.", .pt: "Quantas vezes o TalkRemind te lembrou de ditar, por app."],
         .statsAppsRangeToday: [.de: "Heute", .en: "Today", .fr: "Aujourd'hui", .es: "Hoy", .it: "Oggi", .pt: "Hoje"],
         .statsAppsRangeWeek: [.de: "7 Tage", .en: "7 days", .fr: "7 jours", .es: "7 días", .it: "7 giorni", .pt: "7 dias"],
         .statsAppsEmpty: [.de: "Noch keine Hinweise in diesem Zeitraum.", .en: "No nudges yet in this range.", .fr: "Encore aucun rappel sur cette période.", .es: "Aún no hay avisos en este período.", .it: "Ancora nessun promemoria in questo periodo.", .pt: "Ainda sem lembretes neste período."],

@@ -114,7 +114,7 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         // it IS the section header now, not a control floating above one.
         tabControl.segmentCount = 2
         tabControl.setLabel(L10n.t(.statsTabOverview), forSegment: 0)
-        tabControl.setLabel(L10n.t(.statsTabApps), forSegment: 1)
+        tabControl.setLabel(L10n.t(.statsTabReminded), forSegment: 1)
         tabControl.trackingMode = .selectOne
         tabControl.selectedSegment = 0
         tabControl.target = self
@@ -136,10 +136,17 @@ final class StatsPopoverController: NSObject, NSPopoverDelegate {
         trendChart.frame = NSRect(x: 16, y: 0, width: 268, height: pageHeight)
         statsPageView.addSubview(trendChart)
 
-        // Smaller and lighter than the primary Übersicht/Apps toggle on
+        var ay = pageHeight
+        let appsCaption = NSTextField(wrappingLabelWithString: L10n.t(.statsAppsCaption))
+        appsCaption.font = .systemFont(ofSize: 11)
+        appsCaption.textColor = .tertiaryLabelColor
+        appsCaption.frame = NSRect(x: 16, y: ay - 28, width: 268, height: 28)
+        appsPageView.addSubview(appsCaption)
+        ay -= 34
+
+        // Smaller and lighter than the primary Übersicht/Erinnert toggle on
         // purpose — same full-size capsule twice in a row read as two
         // competing controls stacked on each other (V0.9 feedback).
-        var ay = pageHeight
         appsRangeControl.segmentCount = 2
         appsRangeControl.setLabel(L10n.t(.statsAppsRangeToday), forSegment: 0)
         appsRangeControl.setLabel(L10n.t(.statsAppsRangeWeek), forSegment: 1)
