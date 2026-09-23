@@ -1,9 +1,9 @@
 import Foundation
 
 /// From the Lemon Squeezy dashboard (Store → Products → TalkRemind →
-/// variant 2129273's "Buy now" link). This is currently the *test-mode*
-/// checkout — swap for the live one once the product is published for
-/// real, same as Sideschedule's own config comment warns.
+/// variant's "Buy now" link). This is the *live* checkout — the price and
+/// URL only ever come from this hardcoded config, Lemon Squeezy is never
+/// queried at runtime, so both must be kept in sync with the dashboard by hand.
 enum LemonSqueezyConfig {
     static let checkoutURLString = "https://4ingoj.lemonsqueezy.com/checkout/buy/e41d805f-da5a-44f1-b200-539884c56627"
     static let variantId = "2129273"
