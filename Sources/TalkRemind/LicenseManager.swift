@@ -5,7 +5,7 @@ import Foundation
 /// checkout — swap for the live one once the product is published for
 /// real, same as Sideschedule's own config comment warns.
 enum LemonSqueezyConfig {
-    static let checkoutURLString = "https://4ingoj.lemonsqueezy.com/checkout/buy/68454231-db08-4178-8cd9-74cce659f8aa"
+    static let checkoutURLString = "https://4ingoj.lemonsqueezy.com/checkout/buy/e41d805f-da5a-44f1-b200-539884c56627"
     static let variantId = "2129273"
     static let priceDisplay = "4,99 €"
 }

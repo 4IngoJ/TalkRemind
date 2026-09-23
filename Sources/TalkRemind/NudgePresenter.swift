@@ -1,14 +1,21 @@
 import AppKit
+import UserNotifications
 import TalkRemindCore
 
 /// Presents nudges per F-STY. All four styles are now real:
 /// - `.subtle` — status item flash only (StatusItemController)
-/// - `.notable` — the HUD panel (F-STY-2)
+/// - `.notable` — a real macOS system notification banner (F-STY-2), so it
+///   looks and behaves like every other app's notification instead of a
+///   custom HUD
 /// - `.textfield` — caret-anchored hint, falls back to `.notable` when no
 ///   plausible caret position is available (F-STY-3, mandatory fallback)
 /// - `.screenBlock` — full-screen dimmed overlay with the F-SBK safety
 ///   rules (F-STY-4)
 final class NudgePresenter {
+    /// Same crash guard as `WeeklySummaryScheduler`: `UNUserNotificationCenter`
+    /// aborts the process for an unsigned `swift run` build with no real
+    /// bundle identifier, so `.notable` falls back to the old HUD panel there.
+    private let hasRealAppBundle = Bundle.main.bundleIdentifier != nil
     private var activePanel: NSPanel?
     private var screenBlockPanels: [NSPanel] = []
     private var screenBlockWatchdog: DispatchWorkItem?
@@ -58,6 +65,34 @@ final class NudgePresenter {
     // MARK: - Merklich (F-STY-2)
 
     private func presentNotable(hotkeyHint: String, bundleID: String, onDismiss: (() -> Void)?) {
+        guard hasRealAppBundle else {
+            TLog.warning(.nudge, ".notable wants a system notification but there's no real app bundle (swift run) — falling back to the HUD panel")
+            presentNotableHUD(hotkeyHint: hotkeyHint, bundleID: bundleID, onDismiss: onDismiss)
+            return
+        }
+
+        let content = UNMutableNotificationContent()
+        content.title = "TalkRemind"
+        content.subtitle = hotkeyHint
+        content.body = hints.randomElement() ?? hints[0]
+        let request = UNNotificationRequest(identifier: "nudge-\(UUID().uuidString)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request) { error in
+            if let error {
+                TLog.error(.nudge, "notable system notification failed", fields: ["error": String(describing: error)])
+            }
+        }
+        installQuickEscMonitor(bundleID: bundleID)
+        TLog.notice(.nudge, "notable system notification sent", fields: ["hotkeyHint": hotkeyHint])
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            self?.teardownQuickEscMonitorUnlessAwaitingEscalation(bundleID: bundleID)
+            onDismiss?()
+        }
+    }
+
+    /// Pre-V0.9 HUD panel, kept only as the `.notable` fallback for unsigned
+    /// `swift run` builds where `UNUserNotificationCenter` would crash.
+    private func presentNotableHUD(hotkeyHint: String, bundleID: String, onDismiss: (() -> Void)?) {
         activePanel?.close()
 
         guard let screen = NSScreen.main else { return }

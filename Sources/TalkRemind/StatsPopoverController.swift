@@ -314,10 +314,10 @@ private final class TrendLineChartView: NSView {
             NSPoint(x: leftPad + CGFloat(i) * stepX, y: bottomPad + CGFloat(min(1, max(0, v))) * plotHeight)
         }
 
-        // Y axis: gridlines + percentage labels at 0/50/100%, so the line's
+        // Y axis: gridlines + percentage labels every 25%, so the line's
         // height reads as a share instead of floating with no scale.
         let axisAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 9), .foregroundColor: NSColor.secondaryLabelColor]
-        for fraction: CGFloat in [0, 0.5, 1] {
+        for fraction: CGFloat in [0, 0.25, 0.5, 0.75, 1] {
             let gridY = bottomPad + fraction * plotHeight
             let grid = NSBezierPath()
             grid.move(to: NSPoint(x: leftPad, y: gridY))
@@ -329,14 +329,6 @@ private final class TrendLineChartView: NSView {
             let label = NSAttributedString(string: "\(Int(fraction * 100))%", attributes: axisAttrs)
             label.draw(at: NSPoint(x: 0, y: gridY - label.size().height / 2))
         }
-
-        let area = NSBezierPath()
-        area.move(to: NSPoint(x: leftPad, y: bottomPad))
-        coords.forEach { area.line(to: $0) }
-        area.line(to: NSPoint(x: bounds.width, y: bottomPad))
-        area.close()
-        DesignTokens.accentSoft.setFill()
-        area.fill()
 
         let line = NSBezierPath()
         line.move(to: coords[0])

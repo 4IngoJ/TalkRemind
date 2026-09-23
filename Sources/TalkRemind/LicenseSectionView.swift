@@ -42,14 +42,14 @@ final class LicenseSectionView: NSView {
         statusLabel.textColor = statusColor(manager.status)
         statusLabel.frame = NSRect(x: 0, y: y, width: frame.width, height: 18)
         addSubview(statusLabel)
-        y -= 28
+        y -= 24
 
         if manager.status == .licenseInvalid {
             let retryButton = NSButton(title: L10n.t(.licenseRetryButton), target: self, action: #selector(retryTapped))
             retryButton.bezelStyle = .inline
             retryButton.frame = NSRect(x: 0, y: y, width: 140, height: 24)
             addSubview(retryButton)
-            y -= 30
+            y -= 28
         }
 
         if manager.status != .licensed {
@@ -68,7 +68,7 @@ final class LicenseSectionView: NSView {
             activateButton.isEnabled = !manager.isActivating
             activateButton.frame = NSRect(x: frame.width - 90, y: y, width: 90, height: 24)
             addSubview(activateButton)
-            y -= 32
+            y -= 28
 
             if let error = manager.activationError {
                 let errorLabel = NSTextField(wrappingLabelWithString: error)
@@ -76,7 +76,7 @@ final class LicenseSectionView: NSView {
                 errorLabel.textColor = DesignTokens.danger
                 errorLabel.frame = NSRect(x: 0, y: y - 14, width: frame.width, height: 28)
                 addSubview(errorLabel)
-                y -= 32
+                y -= 28
             }
 
             if let warning = manager.deactivationWarning {
@@ -85,7 +85,7 @@ final class LicenseSectionView: NSView {
                 warningLabel.textColor = DesignTokens.caution
                 warningLabel.frame = NSRect(x: 0, y: y - 28, width: frame.width, height: 42)
                 addSubview(warningLabel)
-                y -= 46
+                y -= 40
             }
 
             let buyButton = NSButton(title: L10n.t(.licenseBuyButtonFormat).replacingOccurrences(of: "%@", with: LemonSqueezyConfig.priceDisplay), target: self, action: #selector(buyTapped))

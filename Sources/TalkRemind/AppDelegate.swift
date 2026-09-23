@@ -110,7 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.showLicenseWindow(forced: true)
                 return
             }
-            self?.statusItemController?.flashNudgeIndicator()
+            self?.statusItemController?.flashNudgeIndicator(blinkRed: style == .subtle)
             self?.nudgePresenter.present(style: style, bundleID: bundleID, hotkeyHint: hotkeyHint, caretBounds: caretBounds)
         }
         nudgePresenter.onSnooze = { [weak self] bundleID, seconds, label in

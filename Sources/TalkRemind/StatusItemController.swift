@@ -46,9 +46,10 @@ final class StatusItemController: NSObject {
     /// `.noPermission`/`.paused` and as an accent arc proportional to
     /// today's dictation share for `.still`/`.activeFlash`.
     private enum GlyphState {
-        case noPermission, still, activeFlash, paused
+        case noPermission, still, activeFlash, activeAlert, paused
     }
     private var glyphState: GlyphState = .noPermission
+    private var blinkWorkItems: [DispatchWorkItem] = []
 
     init(
         onShowDiagnostics: @escaping () -> Void,
@@ -95,6 +96,7 @@ final class StatusItemController: NSObject {
         refreshIcon()
         ringRefreshTimer?.invalidate()
         ringRefreshTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            LicenseManager.shared.refreshStatus() // catches trial expiry mid-session, not just at launch
             self?.refreshIcon()
         }
     }
@@ -117,6 +119,7 @@ final class StatusItemController: NSObject {
 
     private var menu: NSMenu!
     private var pauseStatusItem: NSMenuItem!
+    private var licenseStatusItem: NSMenuItem!
 
     private func buildMenu() {
         let menu = NSMenu()
@@ -186,6 +189,10 @@ final class StatusItemController: NSObject {
         let licenseItem = NSMenuItem(title: L10n.t(.menuLicense), action: #selector(showLicense), keyEquivalent: "")
         licenseItem.target = self
         menu.addItem(licenseItem)
+
+        licenseStatusItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        licenseStatusItem.isEnabled = false
+        menu.addItem(licenseStatusItem)
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: L10n.t(.menuQuit), action: #selector(quit), keyEquivalent: "q")
@@ -206,14 +213,35 @@ final class StatusItemController: NSObject {
     }
 
     /// Dezent-style indicator (F-STY-1): a brief icon swap plus, since V12,
-    /// the same ring the "still" state already shows.
-    func flashNudgeIndicator() {
-        glyphState = .activeFlash
-        refreshIcon()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
-            guard let self, self.pausedUntil == nil else { return } // don't clobber a paused icon that landed during the flash
-            self.glyphState = .still
-            self.refreshIcon()
+    /// the same ring the "still" state already shows. `blinkRed` is set for
+    /// the `.subtle` nudge style specifically — there the icon flash is the
+    /// *only* feedback the user gets, so it blinks red a few times instead
+    /// of the quieter single-color swap the other styles get as a companion.
+    func flashNudgeIndicator(blinkRed: Bool = false) {
+        guard blinkRed else {
+            glyphState = .activeFlash
+            refreshIcon()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) { [weak self] in
+                guard let self, self.pausedUntil == nil else { return } // don't clobber a paused icon that landed during the flash
+                self.glyphState = .still
+                self.refreshIcon()
+            }
+            return
+        }
+
+        blinkWorkItems.forEach { $0.cancel() }
+        blinkWorkItems.removeAll()
+        let blinkCount = 4
+        let interval = 0.25
+        for i in 0..<(blinkCount * 2) {
+            let showAlert = i % 2 == 0
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.pausedUntil == nil else { return }
+                self.glyphState = showAlert ? .activeAlert : .still
+                self.refreshIcon()
+            }
+            blinkWorkItems.append(work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * interval, execute: work)
         }
     }
 
@@ -241,6 +269,8 @@ final class StatusItemController: NSObject {
             image = Self.donutImage(symbolName: "mic", tint: .secondaryLabelColor, ringShare: share ?? 0)
         case (.donut, .activeFlash):
             image = Self.donutImage(symbolName: "mic.fill", tint: DesignTokens.accentInk, ringShare: share ?? 0)
+        case (.donut, .activeAlert):
+            image = Self.donutImage(symbolName: "mic.fill", tint: .systemRed, ringShare: 1)
         case (.donut, .paused):
             image = Self.donutImage(symbolName: "pause.fill", tint: DesignTokens.caution, ringShare: nil)
         case (.appIcon, .noPermission):
@@ -249,10 +279,33 @@ final class StatusItemController: NSObject {
             image = Self.appIconImage(fillShare: share ?? 0, badgeSymbol: nil, badgeColor: nil)
         case (.appIcon, .activeFlash):
             image = Self.appIconImage(fillShare: share ?? 0, badgeSymbol: nil, badgeColor: DesignTokens.accentInk)
+        case (.appIcon, .activeAlert):
+            image = Self.appIconImage(fillShare: share ?? 0, badgeSymbol: "circle.fill", badgeColor: .systemRed)
         case (.appIcon, .paused):
             image = Self.appIconImage(fillShare: nil, badgeSymbol: "pause.fill", badgeColor: DesignTokens.caution)
         }
         statusItem.button?.image = image
+        refreshLicenseStatusItem()
+    }
+
+    /// Trial/license state as a disabled line in the right-click menu (V0.9
+    /// feedback: the days-remaining count needs to be visible without
+    /// opening Settings). Reuses the same status strings the Settings
+    /// "Lizenz" card already shows for consistency.
+    private func refreshLicenseStatusItem() {
+        guard let licenseStatusItem else { return }
+        switch LicenseManager.shared.status {
+        case .licensed:
+            licenseStatusItem.title = L10n.t(.licenseActive)
+        case .trial(let days) where days <= 1:
+            licenseStatusItem.title = L10n.t(.licenseTrialLastDay)
+        case .trial(let days):
+            licenseStatusItem.title = String(format: L10n.t(.licenseTrialDaysRemainingFormat), days)
+        case .trialExpired:
+            licenseStatusItem.title = L10n.t(.licenseTrialExpired)
+        case .licenseInvalid:
+            licenseStatusItem.title = L10n.t(.licenseInvalidStatus)
+        }
     }
 
     /// Re-paints the current state under whatever `Preferences.menuBarIconStyle`

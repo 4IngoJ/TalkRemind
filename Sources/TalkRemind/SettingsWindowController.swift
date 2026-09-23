@@ -666,7 +666,7 @@ final class SettingsWindowController: NSWindowController {
         exportCaption.textColor = .tertiaryLabelColor
         exportCaption.frame = NSRect(x: 0, y: y - 16, width: view.frame.width, height: 16)
         view.addSubview(exportCaption)
-        y -= 24
+        y -= 20
 
         let exportJSONButton = NSButton(title: L10n.t(.dataExportJSON), target: self, action: #selector(exportJSON))
         exportJSONButton.frame = NSRect(x: 0, y: y - 24, width: 180, height: 24)
@@ -684,7 +684,7 @@ final class SettingsWindowController: NSWindowController {
         eraseCaption.textColor = .tertiaryLabelColor
         eraseCaption.frame = NSRect(x: 0, y: y - 16, width: view.frame.width, height: 16)
         view.addSubview(eraseCaption)
-        y -= 24
+        y -= 20
 
         let eraseButton = NSButton(title: L10n.t(.dataEraseAll), target: self, action: #selector(eraseAllData))
         eraseButton.frame = NSRect(x: 0, y: y - 24, width: 180, height: 24)

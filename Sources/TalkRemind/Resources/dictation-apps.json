@@ -11,7 +11,12 @@
     { "bundleId": "app.spokenly.mac", "displayName": "Spokenly", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
     { "bundleId": "com.lispr.app", "displayName": "Lispr", "defaultHotkeyHint": "rechte Option-Taste halten", "insertsVia": "unknown" },
     { "bundleId": "com.handy.app", "displayName": "Handy", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
-    { "bundleId": "so.hex.app", "displayName": "Hex", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" }
+    { "bundleId": "so.hex.app", "displayName": "Hex", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "com.willowvoice.mac", "displayName": "Willow Voice", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "com.usevoicy.app", "displayName": "Voicy", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "com.betterdictation.app", "displayName": "BetterDictation", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "to.dicta.app", "displayName": "Dictato", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" },
+    { "bundleId": "ai.weesper.app", "displayName": "Weesper", "defaultHotkeyHint": "konfigurierbar", "insertsVia": "unknown" }
   ],
-  "_note": "insertsVia ist 'unknown', bis Etappe 1 (detection-matrix.md) den tatsächlichen Einfügeweg je App ermittelt hat. Bundle-IDs sind Bestätigung durch Installation vorbehalten und teils aus öffentlichen Quellen geschätzt."
+  "_note": "insertsVia ist 'unknown', bis Etappe 1 (detection-matrix.md) den tatsächlichen Einfügeweg je App ermittelt hat. Bundle-IDs sind Bestätigung durch Installation vorbehalten und teils aus öffentlichen Quellen geschätzt. Die letzten 5 Einträge (Willow Voice, Voicy, BetterDictation, Dictato, Weesper) sind reine Domain-Schätzungen — keine reale App zum Verifizieren installiert."
 }
