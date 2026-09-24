@@ -262,6 +262,51 @@ public final class TalkRemindDatabase {
     /// counts, timestamps and enum-case strings (no free text ever lives
     /// in this schema), and sidesteps juggling GRDB's internal storage
     /// representation for a one-off export feature.
+    // MARK: - Live inspection (developer window)
+
+    /// The tables a developer can inspect. The name is interpolated into
+    /// SQL, so only these exact names are ever accepted.
+    public static let inspectableTables = ["typing_runs", "nudges", "dictation_events", "speed_samples", "minute_stats"]
+
+    public struct TableSnapshot: Equatable {
+        public let columns: [String]
+        public let rows: [[String]]
+
+        public init(columns: [String], rows: [[String]]) {
+            self.columns = columns
+            self.rows = rows
+        }
+    }
+
+    /// Pushes the newest `limit` rows of `table` to `onChange` (on the main
+    /// queue) now and after every commit that touches it. Observation runs
+    /// as long as the returned token is retained; nil for unknown tables.
+    public func observeRecentRows(of table: String, limit: Int = 200, onChange: @escaping (TableSnapshot) -> Void) -> AnyObject? {
+        guard Self.inspectableTables.contains(table) else { return nil }
+        let observation = ValueObservation.tracking { db in try Self.recentRows(db, table: table, limit: limit) }
+        return observation.start(
+            in: dbQueue,
+            onError: { error in TLog.error(.stats, "live table observation failed", fields: ["table": table, "error": String(describing: error)]) },
+            onChange: onChange
+        )
+    }
+
+    static func recentRows(_ db: Database, table: String, limit: Int) throws -> TableSnapshot {
+        let rows = try Row.fetchAll(db, sql: "SELECT rowid AS \"#\", * FROM \(table) ORDER BY rowid DESC LIMIT ?", arguments: [limit])
+        let columns = try rows.first.map { Array($0.columnNames) } ?? (["#"] + db.columns(in: table).map(\.name))
+        return TableSnapshot(columns: columns, rows: rows.map { $0.databaseValues.map(Self.displayString) })
+    }
+
+    private static func displayString(_ value: DatabaseValue) -> String {
+        switch value.storage {
+        case .null: return ""
+        case .int64(let int): return String(int)
+        case .double(let double): return String(double)
+        case .string(let string): return string
+        case .blob(let data): return "<\(data.count) bytes>"
+        }
+    }
+
     private static func rowAsStringDictionary(_ row: Row) -> [String: String] {
         var dict: [String: String] = [:]
         for column in row.columnNames {

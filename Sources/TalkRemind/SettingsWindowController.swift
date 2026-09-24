@@ -14,7 +14,7 @@ import TalkRemindSensing
 /// `OnboardingWindowController.showPage(_:)`.
 final class SettingsWindowController: NSWindowController {
     private enum Category: Int, CaseIterable {
-        case general, sensitivity, style, apps, quiet, data, license
+        case general, sensitivity, style, apps, quiet, data, license, developer
 
         var icon: String {
             switch self {
@@ -25,6 +25,7 @@ final class SettingsWindowController: NSWindowController {
             case .data: return "cylinder"
             case .general: return "gearshape"
             case .license: return "checkmark.seal"
+            case .developer: return "hammer"
             }
         }
         var label: String {
@@ -36,6 +37,7 @@ final class SettingsWindowController: NSWindowController {
             case .data: return L10n.t(.catData)
             case .general: return L10n.t(.catGeneral)
             case .license: return L10n.t(.catLicense)
+            case .developer: return L10n.t(.catDeveloper)
             }
         }
     }
@@ -44,6 +46,8 @@ final class SettingsWindowController: NSWindowController {
     private var onSettingsChanged: (Settings) -> Void
     private var onPreviewStyle: (NudgeStyle) -> Void
     private var onMenuBarIconStyleChanged: () -> Void
+    private let onRestartOnboarding: () -> Void
+    private let onShowLiveDatabase: () -> Void
     private var settings: Settings
 
     /// Sizing canvas: reused as the layout reference each `build*Pane()`
@@ -119,13 +123,16 @@ final class SettingsWindowController: NSWindowController {
 
     init(
         database: TalkRemindDatabase?, initialSettings: Settings, onSettingsChanged: @escaping (Settings) -> Void,
-        onPreviewStyle: @escaping (NudgeStyle) -> Void = { _ in }, onMenuBarIconStyleChanged: @escaping () -> Void = {}
+        onPreviewStyle: @escaping (NudgeStyle) -> Void = { _ in }, onMenuBarIconStyleChanged: @escaping () -> Void = {},
+        onRestartOnboarding: @escaping () -> Void = {}, onShowLiveDatabase: @escaping () -> Void = {}
     ) {
         self.database = database
         self.settings = initialSettings
         self.onSettingsChanged = onSettingsChanged
         self.onPreviewStyle = onPreviewStyle
         self.onMenuBarIconStyleChanged = onMenuBarIconStyleChanged
+        self.onRestartOnboarding = onRestartOnboarding
+        self.onShowLiveDatabase = onShowLiveDatabase
 
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Self.windowSize),
@@ -200,7 +207,7 @@ final class SettingsWindowController: NSWindowController {
         pageContent.addSubview(versionLabel)
         y += 30
 
-        for category in Category.allCases {
+        for category in Category.allCases where category != .developer || Preferences.isDeveloperModeEnabled {
             let card = buildCard(for: category, y: y)
             pageContent.addSubview(card)
             y += card.frame.height + Self.cardGap
@@ -221,13 +228,18 @@ final class SettingsWindowController: NSWindowController {
         let nominalHeight: CGFloat = 3000
         contentContainer.frame = NSRect(x: 0, y: 0, width: Self.paneWidth, height: nominalHeight)
         let paneView = pane(for: category)
-        let minY = paneView.subviews.map(\.frame.minY).min() ?? 0
-        let usedHeight = nominalHeight - minY + 8
-        let shift = nominalHeight - usedHeight
+        // Measured by visible subviews at both ends — measuring only the
+        // bottom kept each pane's top margin (plus hidden views) as a large
+        // gap under the card header.
+        let visible = paneView.subviews.filter { !$0.isHidden }
+        let minY = visible.map(\.frame.minY).min() ?? 0
+        let maxY = visible.map(\.frame.maxY).max() ?? nominalHeight
+        let usedHeight = maxY - minY + 8
+        let shift = minY - 8
         for subview in paneView.subviews { subview.frame.origin.y -= shift }
         paneView.frame = NSRect(x: Self.cardPadding, y: Self.cardPadding, width: Self.paneWidth, height: usedHeight)
 
-        let headerZone: CGFloat = 42
+        let headerZone: CGFloat = 36
         let height = Self.cardPadding + headerZone + usedHeight + Self.cardPadding
         let card = NSView(frame: NSRect(x: 16, y: y, width: Self.pageWidth, height: height))
         card.wantsLayer = true
@@ -263,6 +275,7 @@ final class SettingsWindowController: NSWindowController {
         case .data: return buildDataPane()
         case .general: return buildGeneralPane()
         case .license: return buildLicensePane()
+        case .developer: return buildDeveloperPane()
         }
     }
 
@@ -667,6 +680,30 @@ final class SettingsWindowController: NSWindowController {
 
     // MARK: - Daten (F-STAT-5)
 
+    private func buildDeveloperPane() -> NSView {
+        let view = NSView(frame: contentContainer.bounds)
+        var y = contentContainer.frame.height - 24
+
+        let caption = NSTextField(wrappingLabelWithString: L10n.t(.devCaption))
+        caption.font = .systemFont(ofSize: 11)
+        caption.textColor = .tertiaryLabelColor
+        caption.frame = NSRect(x: 0, y: y - 16, width: view.frame.width, height: 16)
+        view.addSubview(caption)
+        y -= 20
+
+        let restartButton = NSButton(title: L10n.t(.devRestartOnboarding), target: self, action: #selector(restartOnboarding))
+        restartButton.frame = NSRect(x: 0, y: y - 24, width: 220, height: 24)
+        view.addSubview(restartButton)
+
+        let liveDatabaseButton = NSButton(title: L10n.t(.devOpenLiveDatabase), target: self, action: #selector(showLiveDatabase))
+        liveDatabaseButton.frame = NSRect(x: 230, y: y - 24, width: 220, height: 24)
+        view.addSubview(liveDatabaseButton)
+        return view
+    }
+
+    @objc private func restartOnboarding() { onRestartOnboarding() }
+    @objc private func showLiveDatabase() { onShowLiveDatabase() }
+
     private func buildDataPane() -> NSView {
         let view = NSView(frame: contentContainer.bounds)
         var y = contentContainer.frame.height - 24
@@ -784,8 +821,11 @@ final class SettingsWindowController: NSWindowController {
         settingsRow(icon: "globe", title: L10n.t(.sectionLanguage), hint: L10n.t(.languageHint), control: languagePopup, in: view, y: &y)
         paneDivider(in: view, y: &y)
 
-        menuBarIconStylePopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 180, height: 26))
+        menuBarIconStylePopup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 230, height: 26))
         menuBarIconStylePopup.addItems(withTitles: MenuBarIconStyle.allCases.map(\.displayName))
+        for (item, style) in zip(menuBarIconStylePopup.itemArray, MenuBarIconStyle.allCases) {
+            item.image = StatusItemController.preview(of: style)
+        }
         menuBarIconStylePopup.selectItem(at: MenuBarIconStyle.allCases.firstIndex(of: Preferences.menuBarIconStyle) ?? 0)
         menuBarIconStylePopup.target = self
         menuBarIconStylePopup.action = #selector(menuBarIconStyleChanged)
@@ -822,9 +862,6 @@ final class SettingsWindowController: NSWindowController {
         let top = y
 
         let chip = NSView(frame: NSRect(x: 0, y: top - rowHeight + (rowHeight - 26) / 2, width: 26, height: 26))
-        chip.wantsLayer = true
-        chip.layer?.backgroundColor = DesignTokens.accentSoft.cgColor
-        chip.layer?.cornerRadius = 6
         let iconView = NSImageView(image: NSImage(systemSymbolName: icon, accessibilityDescription: nil) ?? NSImage())
         iconView.contentTintColor = DesignTokens.accentInk
         iconView.frame = NSRect(x: 5, y: 5, width: 16, height: 16)

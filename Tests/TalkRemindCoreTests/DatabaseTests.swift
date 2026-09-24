@@ -112,6 +112,39 @@ final class DatabaseTests: XCTestCase {
         XCTAssertEqual(counts.first?.count, 2)
     }
 
+    func testRecentRowsAreNewestFirstWithRowIDColumn() throws {
+        let db = try makeInMemoryDB()
+        db.recordNudge(NudgeRecord(at: Date(), bundleID: "com.example.First", style: .notable))
+        db.recordNudge(NudgeRecord(at: Date(), bundleID: "com.example.Second", style: .notable), suppressedBy: "exemptApp")
+
+        let snapshot = try db.dbQueue.read { try TalkRemindDatabase.recentRows($0, table: "nudges", limit: 10) }
+
+        XCTAssertEqual(snapshot.columns.first, "#")
+        XCTAssertTrue(snapshot.columns.contains("bundle_id"))
+        XCTAssertEqual(snapshot.rows.count, 2)
+        XCTAssertTrue(snapshot.rows[0].contains("com.example.Second"))
+        XCTAssertTrue(snapshot.rows[0].contains("exemptApp"))
+    }
+
+    func testObserveRecentRowsRejectsUnknownTable() throws {
+        let db = try makeInMemoryDB()
+        XCTAssertNil(db.observeRecentRows(of: "nudges; DROP TABLE nudges") { _ in })
+    }
+
+    func testObserveRecentRowsPushesNewRows() throws {
+        let db = try makeInMemoryDB()
+        let sawInsert = expectation(description: "observation delivers the inserted row")
+        let token = db.observeRecentRows(of: "nudges") { snapshot in
+            if snapshot.rows.count == 1 { sawInsert.fulfill() }
+        }
+        XCTAssertNotNil(token)
+
+        db.recordNudge(NudgeRecord(at: Date(), bundleID: "com.example.Live", style: .notable))
+
+        wait(for: [sawInsert], timeout: 2)
+        withExtendedLifetime(token) {}
+    }
+
     func testExportJSONContainsRecordedRun() throws {
         let db = try makeInMemoryDB()
         let run = TypingRun(bundleID: "com.example.App", startedAt: Date(), lastCharAt: Date(), charCount: 321)

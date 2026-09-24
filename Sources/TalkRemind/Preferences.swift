@@ -19,12 +19,17 @@ enum Preferences {
         static let lastWeeklySummaryAt = "lastWeeklySummaryAt"
         static let language = "language"
         static let menuBarIconStyle = "menuBarIconStyle"
+        static let developerMode = "developerMode"
     }
 
     static var language: AppLanguage {
         get { AppLanguage(rawValue: defaults.string(forKey: Keys.language) ?? "") ?? .system }
         set { defaults.set(newValue.rawValue, forKey: Keys.language) }
     }
+
+    /// Shows Settings › Developer. Never set by the app itself — enabled per
+    /// machine with `defaults write com.talkremind.app developerMode -bool true`.
+    static var isDeveloperModeEnabled: Bool { defaults.bool(forKey: Keys.developerMode) }
 
     static var menuBarIconStyle: MenuBarIconStyle {
         get { MenuBarIconStyle(rawValue: defaults.string(forKey: Keys.menuBarIconStyle) ?? "") ?? .donut }

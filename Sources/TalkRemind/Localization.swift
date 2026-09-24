@@ -95,12 +95,14 @@ enum L10n {
         case exportErrorFormat, genericErrorTitle
         case generalLaunchAtLogin, generalLaunchAtLoginHint, generalEmergencyHotkey
         case sectionLanguage, languageHint
-        case sectionMenuBarIcon, menuBarIconStyleDonut, menuBarIconStyleAppIcon
+        case sectionMenuBarIcon, menuBarIconStyleDonut, menuBarIconStyleAppIcon, menuBarIconStyleSymbol, menuBarIconStyleSymbolPercent, menuBarIconStyleLogo, menuBarIconStyleLogoPercent
         case sectionAccessibilityPermission
 
         // Onboarding
         case onboardingWindowTitle, onboardingBack, onboardingNext, onboardingFinish
         case onbBrandTagline, onbBrandBody, onbBrandMadeBy, onbBrandStart
+        case catDeveloper, devCaption, devRestartOnboarding, devOpenLiveDatabase
+        case liveDbWindowTitle, liveDbRowCountFormat, liveDbUnavailable
         case onb0Title, onb0Body1, onb0Body2, onb0Body3
         case onb1Title, onb1Body1, onb1GrantButton
         case onb1StatusGranted, onb1StatusNotGranted
@@ -234,6 +236,10 @@ enum L10n {
         .sectionLanguage: [.de: "Sprache", .en: "Language", .fr: "Langue", .es: "Idioma", .it: "Lingua", .pt: "Idioma"],
         .sectionMenuBarIcon: [.de: "Menüleistensymbol", .en: "Menu Bar Icon", .fr: "Icône de la barre de menus", .es: "Icono de la barra de menús", .it: "Icona della barra dei menu", .pt: "Ícone da barra de menus"],
         .menuBarIconStyleDonut: [.de: "Donut-Diagramm", .en: "Donut chart", .fr: "Graphique en anneau", .es: "Gráfico de anillo", .it: "Grafico a ciambella", .pt: "Gráfico de rosca"],
+        .menuBarIconStyleLogo: [.de: "Logo", .en: "Logo", .fr: "Logo", .es: "Logo", .it: "Logo", .pt: "Logo"],
+        .menuBarIconStyleLogoPercent: [.de: "Logo + Diktat-Anteil", .en: "Logo + dictation share", .fr: "Logo + part de dictée", .es: "Logo + cuota de dictado", .it: "Logo + quota di dettatura", .pt: "Logo + parcela de ditado"],
+        .menuBarIconStyleSymbol: [.de: "Symbol", .en: "Symbol", .fr: "Symbole", .es: "Símbolo", .it: "Simbolo", .pt: "Símbolo"],
+        .menuBarIconStyleSymbolPercent: [.de: "Symbol + Diktat-Anteil", .en: "Symbol + dictation share", .fr: "Symbole + part de dictée", .es: "Símbolo + cuota de dictado", .it: "Simbolo + quota di dettatura", .pt: "Símbolo + parcela de ditado"],
         .menuBarIconStyleAppIcon: [.de: "App-Logo (Füllstand)", .en: "App logo (fill)", .fr: "Logo de l'app (remplissage)", .es: "Logo de la app (relleno)", .it: "Logo dell'app (riempimento)", .pt: "Logotipo do app (preenchimento)"],
         .sectionAccessibilityPermission: [.de: "Bedienungshilfen", .en: "Accessibility", .fr: "Accessibilité", .es: "Accesibilidad", .it: "Accessibilità", .pt: "Acessibilidade"],
         .languageHint: [.de: "Wirkt sich auf die gesamte Oberfläche aus.", .en: "Affects the whole interface.", .fr: "Affecte toute l'interface.", .es: "Afecta a toda la interfaz.", .it: "Influisce sull'intera interfaccia.", .pt: "Afeta toda a interface."],
@@ -243,6 +249,13 @@ enum L10n {
         .onboardingBack: [.de: "Zurück", .en: "Back", .fr: "Retour", .es: "Atrás", .it: "Indietro", .pt: "Voltar"],
         .onboardingNext: [.de: "Weiter", .en: "Next", .fr: "Suivant", .es: "Siguiente", .it: "Avanti", .pt: "Próximo"],
         .onboardingFinish: [.de: "Fertig", .en: "Done", .fr: "Terminé", .es: "Listo", .it: "Fine", .pt: "Concluir"],
+        .catDeveloper: [.de: "Entwickler", .en: "Developer", .fr: "Développeur", .es: "Desarrollador", .it: "Sviluppatore", .pt: "Desenvolvedor"],
+        .devCaption: [.de: "Nur auf diesem Mac sichtbar (developerMode).", .en: "Only visible on this Mac (developerMode).", .fr: "Visible uniquement sur ce Mac (developerMode).", .es: "Solo visible en este Mac (developerMode).", .it: "Visibile solo su questo Mac (developerMode).", .pt: "Visível apenas neste Mac (developerMode)."],
+        .devRestartOnboarding: [.de: "Onboarding erneut starten", .en: "Restart Onboarding", .fr: "Relancer l'accueil", .es: "Reiniciar la bienvenida", .it: "Riavvia l'introduzione", .pt: "Reiniciar a introdução"],
+        .devOpenLiveDatabase: [.de: "Live-Datenbank öffnen", .en: "Open Live Database", .fr: "Ouvrir la base de données en direct", .es: "Abrir base de datos en vivo", .it: "Apri database dal vivo", .pt: "Abrir banco de dados ao vivo"],
+        .liveDbWindowTitle: [.de: "Live-Datenbank", .en: "Live Database", .fr: "Base de données en direct", .es: "Base de datos en vivo", .it: "Database dal vivo", .pt: "Banco de dados ao vivo"],
+        .liveDbRowCountFormat: [.de: "live · %d neueste Zeilen", .en: "live · %d newest rows", .fr: "en direct · %d lignes récentes", .es: "en vivo · %d filas recientes", .it: "dal vivo · %d righe recenti", .pt: "ao vivo · %d linhas recentes"],
+        .liveDbUnavailable: [.de: "Datenbank noch nicht geöffnet – startet nach erteilter Berechtigung.", .en: "Database not open yet – it starts once permission is granted.", .fr: "Base non encore ouverte – elle démarre une fois l'autorisation accordée.", .es: "Base de datos aún no abierta – se inicia al conceder el permiso.", .it: "Database non ancora aperto – si avvia dopo il permesso.", .pt: "Banco de dados ainda não aberto – inicia após a permissão."],
         .onbBrandTagline: [.de: "Apps, die dir helfen, dein Verhalten zu formen.", .en: "Apps that help you shape your behavior.", .fr: "Des apps qui vous aident à façonner vos habitudes.", .es: "Apps que te ayudan a moldear tus hábitos.", .it: "App che ti aiutano a plasmare le tue abitudini.", .pt: "Apps que ajudam você a moldar seus hábitos."],
         .onbBrandBody: [.de: "Wir bauen keine Apps mit netten Features, nur weil sie Spaß machen. Wir helfen dir, am Mac mehr aus deiner Zeit zu holen – mit guten Arbeitsgewohnheiten, schärferen Routinen und weniger Ablenkung. Damit du dich auf das konzentrierst, was du richtig gut kannst.", .en: "We don't build apps with nice features just because they're fun to use. We help you get the most out of your time on the Mac – with good working habits, sharper routines and fewer distractions. So you can focus on the things you really rock.", .fr: "Nous ne créons pas des apps aux fonctions sympas juste parce qu'elles sont amusantes. Nous vous aidons à tirer le meilleur de votre temps sur Mac – avec de bonnes habitudes de travail, des routines affinées et moins de distractions. Pour vous concentrer sur ce qui fait votre force.", .es: "No creamos apps con funciones bonitas solo porque sean divertidas. Te ayudamos a sacar el máximo partido a tu tiempo en el Mac – con buenos hábitos de trabajo, rutinas más afinadas y menos distracciones. Para que te centres en lo que de verdad se te da bien.", .it: "Non creiamo app con funzioni carine solo perché sono divertenti. Ti aiutiamo a ottenere il massimo dal tuo tempo sul Mac – con buone abitudini di lavoro, routine più efficaci e meno distrazioni. Così puoi concentrarti su ciò in cui sei davvero bravo.", .pt: "Não criamos apps com recursos bonitos só porque são divertidos. Ajudamos você a aproveitar ao máximo seu tempo no Mac – com bons hábitos de trabalho, rotinas mais afiadas e menos distrações. Para você focar no que faz de melhor."],
         .onbBrandMadeBy: [.de: "Eine App von didact", .en: "An app by didact", .fr: "Une app de didact", .es: "Una app de didact", .it: "Un'app di didact", .pt: "Um app da didact"],

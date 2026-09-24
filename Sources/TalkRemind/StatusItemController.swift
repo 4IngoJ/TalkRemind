@@ -3,15 +3,22 @@ import TalkRemindCore
 
 /// Which drawing the menu bar glyph uses — a thick donut ring with a mic
 /// glyph in the middle (the default: always legible, states differ by
-/// symbol), or the app's own icon filling from the bottom up by today's
-/// dictation share. Persisted via `Preferences.menuBarIconStyle`, changed
-/// from the General settings pane.
+/// symbol), a plain bold mic symbol like most menu-bar apps use, the same
+/// symbol plus today's dictation share as a number (the most visible), the
+/// TalkRemind "TR" mark alone or with that number, or
+/// the app's own icon filling from the bottom up by today's dictation
+/// share. Persisted via `Preferences.menuBarIconStyle`, changed from the
+/// General settings pane.
 enum MenuBarIconStyle: String, CaseIterable {
-    case donut, appIcon
+    case donut, symbol, symbolPercent, logo, logoPercent, appIcon
 
     var displayName: String {
         switch self {
         case .donut: return L10n.t(.menuBarIconStyleDonut)
+        case .symbol: return L10n.t(.menuBarIconStyleSymbol)
+        case .symbolPercent: return L10n.t(.menuBarIconStyleSymbolPercent)
+        case .logo: return L10n.t(.menuBarIconStyleLogo)
+        case .logoPercent: return L10n.t(.menuBarIconStyleLogoPercent)
         case .appIcon: return L10n.t(.menuBarIconStyleAppIcon)
         }
     }
@@ -261,31 +268,96 @@ final class StatusItemController: NSObject {
 
     private func refreshIcon() {
         let share = database?.todaysTotals().dictationShare
-        let image: NSImage
-        switch (Preferences.menuBarIconStyle, glyphState) {
-        case (.donut, .noPermission):
-            image = Self.donutImage(symbolName: "mic.slash", tint: .tertiaryLabelColor, ringShare: nil)
-        case (.donut, .still):
-            image = Self.donutImage(symbolName: "mic", tint: .secondaryLabelColor, ringShare: share ?? 0)
-        case (.donut, .activeFlash):
-            image = Self.donutImage(symbolName: "mic.fill", tint: DesignTokens.accentInk, ringShare: share ?? 0)
-        case (.donut, .activeAlert):
-            image = Self.donutImage(symbolName: "mic.fill", tint: .systemRed, ringShare: 1)
-        case (.donut, .paused):
-            image = Self.donutImage(symbolName: "pause.fill", tint: DesignTokens.caution, ringShare: nil)
-        case (.appIcon, .noPermission):
-            image = Self.appIconImage(fillShare: nil, badgeSymbol: "exclamationmark", badgeColor: .tertiaryLabelColor)
-        case (.appIcon, .still):
-            image = Self.appIconImage(fillShare: share ?? 0, badgeSymbol: nil, badgeColor: nil)
-        case (.appIcon, .activeFlash):
-            image = Self.appIconImage(fillShare: share ?? 0, badgeSymbol: nil, badgeColor: DesignTokens.accentInk)
-        case (.appIcon, .activeAlert):
-            image = Self.appIconImage(fillShare: share ?? 0, badgeSymbol: "circle.fill", badgeColor: .systemRed)
-        case (.appIcon, .paused):
-            image = Self.appIconImage(fillShare: nil, badgeSymbol: "pause.fill", badgeColor: DesignTokens.caution)
+        let style = Preferences.menuBarIconStyle
+        let showsPercent = style == .symbolPercent || style == .logoPercent
+        statusItem.length = showsPercent ? NSStatusItem.variableLength : NSStatusItem.squareLength
+        if let button = statusItem.button {
+            button.image = Self.image(style: style, state: glyphState, share: share)
+            button.imagePosition = showsPercent ? .imageLeading : .imageOnly
+            button.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+            button.title = showsPercent ? Self.percentTitle(state: glyphState, share: share) : ""
         }
-        statusItem.button?.image = image
         refreshLicenseStatusItem()
+    }
+
+    /// Small sample of a style for the Settings selector.
+    static func preview(of style: MenuBarIconStyle) -> NSImage {
+        image(style: style, state: .still, share: 0.4)
+    }
+
+    private static func percentTitle(state: GlyphState, share: Double?) -> String {
+        switch state {
+        case .noPermission, .paused: return ""
+        case .still, .activeFlash, .activeAlert:
+            return share.map { "\(Int(($0 * 100).rounded()))%" } ?? "–"
+        }
+    }
+
+    private static func image(style: MenuBarIconStyle, state: GlyphState, share: Double?) -> NSImage {
+        let image: NSImage
+        switch (style, state) {
+        case (.symbol, _), (.symbolPercent, _):
+            image = symbolImage(for: state)
+        case (.logo, _), (.logoPercent, _):
+            image = logoImage(for: state)
+        case (.donut, .noPermission):
+            image = donutImage(symbolName: "mic.slash", tint: .secondaryLabelColor, ringShare: nil)
+        case (.donut, .still):
+            image = donutImage(symbolName: "mic.fill", tint: .labelColor, ringShare: share ?? 0)
+        case (.donut, .activeFlash):
+            image = donutImage(symbolName: "mic.fill", tint: DesignTokens.accentInk, ringShare: share ?? 0)
+        case (.donut, .activeAlert):
+            image = donutImage(symbolName: "mic.fill", tint: .systemRed, ringShare: 1)
+        case (.donut, .paused):
+            image = donutImage(symbolName: "pause.fill", tint: DesignTokens.caution, ringShare: nil)
+        case (.appIcon, .noPermission):
+            image = appIconImage(fillShare: nil, badgeSymbol: "exclamationmark", badgeColor: .tertiaryLabelColor)
+        case (.appIcon, .still):
+            image = appIconImage(fillShare: share ?? 0, badgeSymbol: nil, badgeColor: nil)
+        case (.appIcon, .activeFlash):
+            image = appIconImage(fillShare: share ?? 0, badgeSymbol: nil, badgeColor: DesignTokens.accentInk)
+        case (.appIcon, .activeAlert):
+            image = appIconImage(fillShare: share ?? 0, badgeSymbol: "circle.fill", badgeColor: .systemRed)
+        case (.appIcon, .paused):
+            image = appIconImage(fillShare: nil, badgeSymbol: "pause.fill", badgeColor: DesignTokens.caution)
+        }
+        return image
+    }
+
+    /// The "TR" mark at full menu-bar height, as a template so it's tinted
+    /// like every other menu-bar icon. No permission / paused draw it faded;
+    /// the red alert blink is the only colored, non-template variant.
+    private static func logoImage(for state: GlyphState) -> NSImage {
+        let side: CGFloat = 18
+        let isAlert = state == .activeAlert
+        let alpha: CGFloat = (state == .noPermission || state == .paused) ? 0.35 : 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: true) { rect in
+            (isAlert ? NSColor.systemRed : NSColor.black.withAlphaComponent(alpha)).setFill()
+            TalkRemindLogo.path(in: rect).fill()
+            return true
+        }
+        image.isTemplate = !isAlert
+        image.accessibilityDescription = "TalkRemind"
+        return image
+    }
+
+    /// Bold SF Symbol, drawn as a template so macOS tints it exactly like
+    /// every other menu-bar icon (black/white by menu-bar appearance). Only
+    /// the red alert blink is a colored, non-template image.
+    private static func symbolImage(for state: GlyphState) -> NSImage {
+        let name: String
+        switch state {
+        case .noPermission: name = "mic.slash"
+        case .still, .activeAlert: name = "mic.fill"
+        case .activeFlash: name = "mic.circle.fill"
+        case .paused: name = "pause.circle.fill"
+        }
+        let base = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+        let isAlert = state == .activeAlert
+        let config = isAlert ? base.applying(.init(paletteColors: [.systemRed])) : base
+        let symbol = NSImage(systemSymbolName: name, accessibilityDescription: "TalkRemind")?.withSymbolConfiguration(config) ?? NSImage()
+        symbol.isTemplate = !isAlert
+        return symbol
     }
 
     /// Trial/license state as a disabled line in the right-click menu (V0.9
@@ -327,7 +399,7 @@ final class StatusItemController: NSObject {
             let ringRect = rect.insetBy(dx: ringWidth / 2 + 0.5, dy: ringWidth / 2 + 0.5)
             let track = NSBezierPath(ovalIn: ringRect)
             track.lineWidth = ringWidth
-            NSColor.tertiaryLabelColor.withAlphaComponent(0.45).setStroke()
+            NSColor.labelColor.withAlphaComponent(0.28).setStroke()
             track.stroke()
 
             if let share = ringShare, share > 0 {
@@ -342,12 +414,12 @@ final class StatusItemController: NSObject {
                 )
                 arc.lineWidth = ringWidth
                 arc.lineCapStyle = .round
-                DesignTokens.accent.setStroke()
+                NSColor.labelColor.setStroke()
                 arc.stroke()
             }
 
             if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
-                let config = NSImage.SymbolConfiguration(pointSize: 8, weight: .semibold)
+                let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .bold)
                     .applying(.init(paletteColors: [tint]))
                 let tinted = symbol.withSymbolConfiguration(config) ?? symbol
                 let symbolSize = tinted.size

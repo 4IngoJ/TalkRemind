@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statsPopoverController: StatsPopoverController?
     private var settingsWindowController: SettingsWindowController?
     private var onboardingWindowController: OnboardingWindowController?
+    private var liveDatabaseWindowController: LiveDatabaseWindowController?
     private var licenseGateWindowController: LicenseGateWindowController?
     private var licenseObserver: NSObjectProtocol?
     private var emergencyHotkeyMonitor: Any?
@@ -66,11 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if !Preferences.onboardingCompleted {
             TLog.notice(.app, "onboarding not yet completed — showing wizard")
-            let onboarding = OnboardingWindowController(catalog: RunCoordinator.loadCatalog()) { [weak self] in
-                self?.statusItemController?.updatePermissionState(trusted: Permissions.isAccessibilityTrusted())
-            }
-            onboardingWindowController = onboarding
-            onboarding.show()
+            showOnboarding()
         } else {
             TLog.debug(.app, "onboarding already completed, skipping wizard")
         }
@@ -269,6 +266,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func showOnboarding() {
+        onboardingWindowController?.window?.close()
+        let onboarding = OnboardingWindowController(catalog: RunCoordinator.loadCatalog()) { [weak self] in
+            self?.statusItemController?.updatePermissionState(trusted: Permissions.isAccessibilityTrusted())
+        }
+        onboardingWindowController = onboarding
+        onboarding.show()
+    }
+
+    /// Developer tool — see `LiveDatabaseWindowController`.
+    private func showLiveDatabase() {
+        if liveDatabaseWindowController == nil {
+            liveDatabaseWindowController = LiveDatabaseWindowController(database: runCoordinator?.db)
+        }
+        liveDatabaseWindowController?.show()
+    }
+
     private func showSettings() {
         // Settings must be viewable/editable even before Accessibility
         // permission is granted — runCoordinator (and its db) only exist
@@ -287,7 +301,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 },
                 onPreviewStyle: { [weak self] style in self?.testNudgeStyle(style) },
-                onMenuBarIconStyleChanged: { [weak self] in self?.statusItemController?.refreshIconStyle() }
+                onMenuBarIconStyleChanged: { [weak self] in self?.statusItemController?.refreshIconStyle() },
+                onRestartOnboarding: { [weak self] in self?.showOnboarding() },
+                onShowLiveDatabase: { [weak self] in self?.showLiveDatabase() }
             )
         }
         settingsWindowController?.show()
