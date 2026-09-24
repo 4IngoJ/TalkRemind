@@ -63,9 +63,29 @@ actor CloudDataSync: CKSyncEngineDelegate {
         TLog.notice(.sync, "iCloud data sync stopped")
     }
 
+    /// A newly created CloudKit container starts with a low per-second
+    /// request quota that ramps up with sustained use (Apple's own
+    /// behavior, not something we configure) — handing CKSyncEngine an
+    /// entire backlog (hundreds of rows) in one call triggers "Quota
+    /// Exceeded" immediately. Chunking with a pause between chunks spreads
+    /// the burst out; a handful of records (the common case: one insert)
+    /// still enqueues instantly.
+    private static let enqueueChunkSize = 20
+    private static let enqueueChunkDelay: UInt64 = 2_000_000_000
+
     func enqueue(recordNames: [String]) {
         guard let engine, !recordNames.isEmpty else { return }
-        engine.state.add(pendingRecordZoneChanges: recordNames.map { .saveRecord(CKRecord.ID(recordName: $0, zoneID: Self.zoneID)) })
+        guard recordNames.count > Self.enqueueChunkSize else {
+            engine.state.add(pendingRecordZoneChanges: recordNames.map { .saveRecord(CKRecord.ID(recordName: $0, zoneID: Self.zoneID)) })
+            return
+        }
+        Task {
+            for chunk in recordNames.chunked(by: Self.enqueueChunkSize) {
+                guard let engine = self.engine else { return }
+                engine.state.add(pendingRecordZoneChanges: chunk.map { .saveRecord(CKRecord.ID(recordName: $0, zoneID: Self.zoneID)) })
+                try? await Task.sleep(nanoseconds: Self.enqueueChunkDelay)
+            }
+        }
     }
 
     /// Pulls and pushes right away. Without push notifications (not
@@ -168,7 +188,12 @@ actor CloudDataSync: CKSyncEngineDelegate {
     private func handleAccountChange(_ change: CKSyncEngine.Event.AccountChange) {
         switch change.changeType {
         case .signIn:
-            enqueue(recordNames: database.localRecordNames())
+            // The initial backlog upload is `start(uploadExisting:)`'s job
+            // (fired explicitly when the user switches sync on) — this
+            // event also fires on every cold start with no saved engine
+            // state, which is not the same thing, and re-enqueueing the
+            // whole backlog there would double the burst above.
+            break
         case .signOut, .switchAccounts:
             // Another account's rows must not stay on this Mac; the engine
             // resets its own state for the new account.
@@ -230,5 +255,11 @@ actor CloudDataSync: CKSyncEngineDelegate {
         } catch {
             TLog.error(.sync, "failed to save iCloud sync state", fields: ["error": String(describing: error)])
         }
+    }
+}
+
+private extension Array {
+    func chunked(by size: Int) -> [[Element]] {
+        stride(from: 0, to: count, by: size).map { Array(self[$0..<Swift.min($0 + size, count)]) }
     }
 }
