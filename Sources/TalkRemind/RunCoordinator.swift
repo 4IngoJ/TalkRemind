@@ -83,6 +83,13 @@ final class RunCoordinator {
     /// today.
     private var lastLoggedSuppressionReason: [String: BlockReason] = [:]
 
+    /// Calibration counterpart to `alreadyNudgedInRun`: during the first 24h
+    /// no nudge enters `history`, so the evaluator keeps answering `.nudge`
+    /// for every further keystroke of the same run — which wrote 600+
+    /// "would have nudged" rows in a single day. One row per run (keyed by
+    /// the run's start) is the accurate count and all the data we need.
+    private var calibrationLoggedRunStart: [String: Date] = [:]
+
     var onNudge: ((String, NudgeStyle, String, CGRect?) -> Void)?
     var onCalibrationSuggestion: ((CalibrationPolicy.Suggestion) -> Void)?
     var onExemptionSuggestion: ((String) -> Void)?
@@ -413,6 +420,8 @@ final class RunCoordinator {
         // logRunOutput), but no nudge is ever shown or added to
         // `history.recentNudges` during this window.
         if case .nudge = decision, Date() < Preferences.calibrationEndsAt {
+            guard calibrationLoggedRunStart[bundleID] != run.startedAt else { return }
+            calibrationLoggedRunStart[bundleID] = run.startedAt
             TLog.debug(.trigger, "nudge suppressed — calibration window active", fields: ["bundleID": bundleID, "calibrationEndsAt": String(Preferences.calibrationEndsAt.timeIntervalSince1970)])
             database?.recordNudge(NudgeRecord(at: Date(), bundleID: bundleID, style: settings.style), suppressedBy: "calibrationActive")
             return

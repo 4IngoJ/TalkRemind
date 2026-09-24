@@ -216,6 +216,9 @@ final class OnboardingModel: ObservableObject {
 
     static let pageCount = 4
 
+    /// The didact brand intro sits in front of the four setup steps and is
+    /// not one of them (no page dot, no Back target).
+    @Published private(set) var hasStarted = false
     @Published private(set) var page = 0
     @Published private(set) var isMovingForward = true
     @Published var permissionGranted = false
@@ -246,6 +249,10 @@ final class OnboardingModel: ObservableObject {
     }
 
     var isLastPage: Bool { page == Self.pageCount - 1 }
+
+    func start() {
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.88)) { hasStarted = true }
+    }
 
     func next() {
         if isLastPage { onFinish(); return }

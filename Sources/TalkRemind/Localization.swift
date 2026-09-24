@@ -37,14 +37,23 @@ enum AppLanguage: String, CaseIterable {
 
 enum L10n {
 
-    /// Resolves "System" to a concrete language via the OS locale, falling
-    /// back to German for anything not in the table — TalkRemind's own
-    /// baseline language, unlike Sideschedule's English baseline.
+    /// Resolves "System" to the first supported entry of the device's
+    /// preferred-language list (System Settings › Language & Region), not
+    /// `Locale.current` — that follows the region *format*, so an English
+    /// UI with an Austrian region used to come out German. A device with no
+    /// supported language at all gets English, the most widely understood
+    /// fallback; missing strings still fall back to German in `t(_:)`.
     static var current: AppLanguage {
         let setting = Preferences.language
         guard setting == .system else { return setting }
-        let code = Locale.autoupdatingCurrent.language.languageCode?.identifier ?? "de"
-        return AppLanguage(rawValue: code) ?? .de
+        return resolveSystemLanguage(preferred: Locale.preferredLanguages)
+    }
+
+    static func resolveSystemLanguage(preferred: [String]) -> AppLanguage {
+        preferred.lazy
+            .compactMap { Locale(identifier: $0).language.languageCode?.identifier }
+            .compactMap { AppLanguage(rawValue: $0) }
+            .first { $0 != .system } ?? .en
     }
 
     static func t(_ key: Key) -> String {
@@ -91,6 +100,7 @@ enum L10n {
 
         // Onboarding
         case onboardingWindowTitle, onboardingBack, onboardingNext, onboardingFinish
+        case onbBrandTagline, onbBrandBody, onbBrandMadeBy, onbBrandStart
         case onb0Title, onb0Body1, onb0Body2, onb0Body3
         case onb1Title, onb1Body1, onb1GrantButton
         case onb1StatusGranted, onb1StatusNotGranted
@@ -233,6 +243,10 @@ enum L10n {
         .onboardingBack: [.de: "Zurück", .en: "Back", .fr: "Retour", .es: "Atrás", .it: "Indietro", .pt: "Voltar"],
         .onboardingNext: [.de: "Weiter", .en: "Next", .fr: "Suivant", .es: "Siguiente", .it: "Avanti", .pt: "Próximo"],
         .onboardingFinish: [.de: "Fertig", .en: "Done", .fr: "Terminé", .es: "Listo", .it: "Fine", .pt: "Concluir"],
+        .onbBrandTagline: [.de: "Apps, die dir helfen, dein Verhalten zu formen.", .en: "Apps that help you shape your behavior.", .fr: "Des apps qui vous aident à façonner vos habitudes.", .es: "Apps que te ayudan a moldear tus hábitos.", .it: "App che ti aiutano a plasmare le tue abitudini.", .pt: "Apps que ajudam você a moldar seus hábitos."],
+        .onbBrandBody: [.de: "Wir bauen keine Apps mit netten Features, nur weil sie Spaß machen. Wir helfen dir, am Mac mehr aus deiner Zeit zu holen – mit guten Arbeitsgewohnheiten, schärferen Routinen und weniger Ablenkung. Damit du dich auf das konzentrierst, was du richtig gut kannst.", .en: "We don't build apps with nice features just because they're fun to use. We help you get the most out of your time on the Mac – with good working habits, sharper routines and fewer distractions. So you can focus on the things you really rock.", .fr: "Nous ne créons pas des apps aux fonctions sympas juste parce qu'elles sont amusantes. Nous vous aidons à tirer le meilleur de votre temps sur Mac – avec de bonnes habitudes de travail, des routines affinées et moins de distractions. Pour vous concentrer sur ce qui fait votre force.", .es: "No creamos apps con funciones bonitas solo porque sean divertidas. Te ayudamos a sacar el máximo partido a tu tiempo en el Mac – con buenos hábitos de trabajo, rutinas más afinadas y menos distracciones. Para que te centres en lo que de verdad se te da bien.", .it: "Non creiamo app con funzioni carine solo perché sono divertenti. Ti aiutiamo a ottenere il massimo dal tuo tempo sul Mac – con buone abitudini di lavoro, routine più efficaci e meno distrazioni. Così puoi concentrarti su ciò in cui sei davvero bravo.", .pt: "Não criamos apps com recursos bonitos só porque são divertidos. Ajudamos você a aproveitar ao máximo seu tempo no Mac – com bons hábitos de trabalho, rotinas mais afiadas e menos distrações. Para você focar no que faz de melhor."],
+        .onbBrandMadeBy: [.de: "Eine App von didact", .en: "An app by didact", .fr: "Une app de didact", .es: "Una app de didact", .it: "Un'app di didact", .pt: "Um app da didact"],
+        .onbBrandStart: [.de: "Einrichtung starten", .en: "Start Setup", .fr: "Commencer la configuration", .es: "Empezar la configuración", .it: "Inizia la configurazione", .pt: "Começar a configuração"],
         .onb0Title: [.de: "Willkommen bei TalkRemind", .en: "Welcome to TalkRemind", .fr: "Bienvenue dans TalkRemind", .es: "Bienvenido a TalkRemind", .it: "Benvenuto in TalkRemind", .pt: "Bem-vindo ao TalkRemind"],
         .onb0Body1: [.de: "TalkRemind bemerkt, wenn du längere Texte tippst, obwohl eine Diktier-App bereit steht — und erinnert dich im richtigen Moment, stattdessen zu sprechen.", .en: "TalkRemind notices when you type longer stretches of text even though a dictation app is ready — and reminds you, at the right moment, to speak instead.", .fr: "TalkRemind remarque quand vous tapez de longs passages alors qu'une appli de dictée est prête — et vous rappelle, au bon moment, de parler à la place.", .es: "TalkRemind detecta cuando escribes textos largos aunque haya una app de dictado lista — y te lo recuerda, en el momento oportuno, para que hables en su lugar.", .it: "TalkRemind nota quando digiti testi lunghi anche se un'app di dettatura è pronta — e te lo ricorda, al momento giusto, per parlare invece.", .pt: "O TalkRemind percebe quando você digita textos longos mesmo com um app de ditado pronto — e lembra você, no momento certo, de falar em vez disso."],
         .onb0Body2: [.de: "Kein Text verlässt dein Gerät. TalkRemind zählt Tastenanschläge und liest Zeichenzahlen, nie den Inhalt dessen, was du schreibst oder sprichst.", .en: "No text ever leaves your device. TalkRemind counts keystrokes and reads character counts, never the content of what you write or say.", .fr: "Aucun texte ne quitte votre appareil. TalkRemind compte les frappes et lit le nombre de caractères, jamais le contenu de ce que vous écrivez ou dites.", .es: "Ningún texto sale de tu dispositivo. TalkRemind cuenta pulsaciones de teclas y lee cantidades de caracteres, nunca el contenido de lo que escribes o dices.", .it: "Nessun testo lascia il tuo dispositivo. TalkRemind conta le battute e legge il numero di caratteri, mai il contenuto di ciò che scrivi o dici.", .pt: "Nenhum texto sai do seu dispositivo. O TalkRemind conta teclas digitadas e lê a quantidade de caracteres, nunca o conteúdo do que você escreve ou fala."],

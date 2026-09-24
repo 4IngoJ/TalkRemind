@@ -5,14 +5,32 @@ import TalkRemindCore
 /// every action goes back through the model's closures.
 struct OnboardingView: View {
     static let size = CGSize(width: 600, height: 560)
-    private static let tints: [Color] = [.indigo, .teal, .orange, .purple]
+    /// Monochrome like the app icon: one ink color for every page.
+    private static let ink = Color.primary
 
     @ObservedObject var model: OnboardingModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var tint: Color { Self.tints[model.page] }
+    private var tint: Color { Self.ink }
 
     var body: some View {
+        ZStack {
+            if model.hasStarted {
+                setupFlow.transition(.opacity.combined(with: .offset(y: 16)))
+            } else {
+                BrandIntroPage(onStart: model.start).transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
+        }
+        // Height follows the window: with a full-size content view the
+        // hosting view also spans the (transparent) title bar.
+        .frame(width: Self.size.width)
+        .frame(maxHeight: .infinity)
+        .background(backdrop)
+        .ignoresSafeArea()
+        .tint(tint)
+    }
+
+    private var setupFlow: some View {
         VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 currentPage
@@ -24,13 +42,6 @@ struct OnboardingView: View {
             .padding(.top, 52)
             footer
         }
-        // Height follows the window: with a full-size content view the
-        // hosting view also spans the (transparent) title bar.
-        .frame(width: Self.size.width)
-        .frame(maxHeight: .infinity)
-        .background(backdrop)
-        .ignoresSafeArea()
-        .tint(tint)
     }
 
     @ViewBuilder private var currentPage: some View {
@@ -51,13 +62,14 @@ struct OnboardingView: View {
         )
     }
 
+    private let glow = Color.gray
+
     private var backdrop: some View {
         ZStack {
             Color(nsColor: .windowBackgroundColor)
-            RadialGradient(colors: [tint.opacity(0.22), .clear], center: .top, startRadius: 0, endRadius: 440)
-            RadialGradient(colors: [tint.opacity(0.08), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 360)
+            RadialGradient(colors: [glow.opacity(0.22), .clear], center: .top, startRadius: 0, endRadius: 440)
+            RadialGradient(colors: [glow.opacity(0.08), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 360)
         }
-        .animation(.easeInOut(duration: 0.6), value: model.page)
     }
 
     private var footer: some View {
@@ -76,11 +88,13 @@ struct OnboardingView: View {
 
             Button { model.next() } label: {
                 Text(model.isLastPage ? L10n.t(.onboardingFinish) : L10n.t(.onboardingNext))
+                    .font(.system(size: 13, weight: .semibold))
                     .frame(minWidth: 84)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
                     .contentTransition(.opacity)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
+            .buttonStyle(InvertedCapsuleButtonStyle())
             .keyboardShortcut(.defaultAction)
         }
         .padding(.horizontal, 28)
@@ -92,6 +106,70 @@ struct OnboardingView: View {
 
 // MARK: - Pages
 
+/// TalkRemind as the logo, "an app by didact" beneath it, then the didact
+/// statement and the start button.
+private struct BrandIntroPage: View {
+    let onStart: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+
+            HStack(spacing: 14) {
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 60, height: 60)
+                    .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
+                    .accessibilityHidden(true)
+                Text("TalkRemind")
+                    .font(.system(size: 46, weight: .black))
+                    .tracking(-1.5)
+            }
+            .reveal(0)
+
+            Text(L10n.t(.onbBrandMadeBy))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.top, 6)
+                .reveal(1)
+
+            Text(L10n.t(.onbBrandTagline))
+                .font(.system(size: 20, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .padding(.top, 36)
+                .reveal(2)
+
+            Text(L10n.t(.onbBrandBody))
+                .font(.system(size: 13))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 450)
+                .padding(.top, 14)
+                .reveal(3)
+
+            Spacer(minLength: 0)
+
+            Button(action: onStart) {
+                HStack(spacing: 8) {
+                    Text(L10n.t(.onbBrandStart))
+                    Image(systemName: "arrow.right")
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
+            }
+            .buttonStyle(InvertedCapsuleButtonStyle())
+            .keyboardShortcut(.defaultAction)
+            .reveal(4)
+        }
+        .padding(.horizontal, 48)
+        .padding(.top, 64)
+        .padding(.bottom, 36)
+    }
+}
+
 private struct WelcomePage: View {
     let tint: Color
     @State private var isFloating = false
@@ -102,7 +180,7 @@ private struct WelcomePage: View {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: 104, height: 104)
-                .shadow(color: tint.opacity(0.35), radius: 18, y: 10)
+                .shadow(color: .black.opacity(0.18), radius: 16, y: 8)
                 .offset(y: isFloating ? -5 : 0)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 2.6).repeatForever(autoreverses: true), value: isFloating)
                 .onAppear { isFloating = true }
@@ -116,8 +194,8 @@ private struct WelcomePage: View {
 
             VStack(alignment: .leading, spacing: 14) {
                 FeatureRow(symbol: "keyboard", tint: tint, text: L10n.t(.onb0Body1)).reveal(2)
-                FeatureRow(symbol: "lock.shield.fill", tint: .green, text: L10n.t(.onb0Body2)).reveal(3)
-                FeatureRow(symbol: "sparkles", tint: .orange, text: L10n.t(.onb0Body3)).reveal(4)
+                FeatureRow(symbol: "lock.shield.fill", tint: tint, text: L10n.t(.onb0Body2)).reveal(3)
+                FeatureRow(symbol: "sparkles", tint: tint, text: L10n.t(.onb0Body3)).reveal(4)
             }
             .padding(.top, 8)
         }
@@ -182,12 +260,14 @@ private struct DictationPage: View {
             if let name = model.detectedAppName, !model.isAppPickerRevealed {
                 Label(String(format: L10n.t(.onb2SingleAppConfirmedFormat), name).withoutCheckmark, systemImage: "checkmark.seal.fill")
                     .font(.system(size: 13, weight: .semibold))
-                    .labelStyle(TrailingIconLabelStyle(color: .green))
+                    .labelStyle(TrailingIconLabelStyle(color: .primary))
                 Spacer()
                 Button(L10n.t(.onb2ChooseOtherApp)) {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { model.isAppPickerRevealed = true }
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.plain)
+                .underline()
+                .foregroundStyle(.secondary)
             } else {
                 Picker(L10n.t(.onb2Title), selection: $model.selectedAppIndex) {
                     ForEach(model.appOptions) { Text($0.title).tag($0.id) }
@@ -249,8 +329,8 @@ private struct DictationPage: View {
         switch model.test {
         case .idle: return .secondary
         case .running: return tint
-        case .success: return .green
-        case .timeout: return .orange
+        case .success: return .primary
+        case .timeout: return .secondary
         }
     }
 
@@ -313,6 +393,7 @@ private struct StylePage: View {
             Toggle(title, isOn: $model.launchAtLogin)
                 .labelsHidden()
                 .toggleStyle(.switch)
+                .tint(.gray)
                 .disabled(!model.launchAtLoginAvailable)
         }
         .padding(.horizontal, 12)
@@ -367,10 +448,10 @@ private struct HeroIcon: View {
                     RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                         .strokeBorder(.white.opacity(0.25), lineWidth: 1)
                 }
-                .shadow(color: tint.opacity(0.4), radius: 16, y: 8)
+                .shadow(color: .black.opacity(0.2), radius: 14, y: 7)
             Image(systemName: symbol)
                 .font(.system(size: 32, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(.background)
                 .symbolEffect(.bounce, value: bounceTrigger)
                 .symbolEffect(.variableColor.iterative, isActive: isBusy)
         }
@@ -414,10 +495,10 @@ private struct StatusPill: View {
             Text(isGranted ? L10n.t(.onb1StatusGranted).withoutCheckmark : L10n.t(.onb1StatusNotGranted))
         }
         .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(isGranted ? Color.green : Color.secondary)
+        .foregroundStyle(isGranted ? Color.primary : Color.secondary)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
-        .background((isGranted ? Color.green.opacity(0.14) : Color.primary.opacity(0.05)), in: Capsule())
+        .background(Color.primary.opacity(isGranted ? 0.1 : 0.05), in: Capsule())
         .animation(.spring(response: 0.4, dampingFraction: 0.7), value: isGranted)
         .accessibilityElement(children: .combine)
     }
@@ -441,7 +522,7 @@ private struct StyleCard: View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: symbol)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(tint))
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.background) : AnyShapeStyle(tint))
                     .frame(width: 34, height: 34)
                     .background(
                         isSelected ? AnyShapeStyle(tint.gradient) : AnyShapeStyle(tint.opacity(0.12)),
@@ -497,6 +578,20 @@ private struct PageDots: View {
         .animation(.spring(response: 0.4, dampingFraction: 0.8), value: current)
         .accessibilityElement()
         .accessibilityLabel("\(current + 1) / \(count)")
+    }
+}
+
+/// Solid primary-colored capsule with the window background as text color —
+/// black on white in light mode, white on black in dark mode.
+private struct InvertedCapsuleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(.background)
+            .background(Capsule().fill(.primary))
+            .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .contentShape(Capsule())
     }
 }
 
