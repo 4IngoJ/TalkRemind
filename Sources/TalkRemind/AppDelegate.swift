@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindowController: SettingsWindowController?
     private var onboardingWindowController: OnboardingWindowController?
     private var liveDatabaseWindowController: LiveDatabaseWindowController?
+    private var cloudSync: CloudSyncCoordinator?
     private var licenseGateWindowController: LicenseGateWindowController?
     private var licenseObserver: NSObjectProtocol?
     private var emergencyHotkeyMonitor: Any?
@@ -64,6 +65,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onResume: { [weak self] in self?.resumeFromPause() },
             isPaused: { [weak self] in self?.runCoordinator?.currentSettings.pausedUntil != nil }
         )
+
+        let sync = CloudSyncCoordinator(
+            currentSettings: { [weak self] in self?.runCoordinator?.currentSettings ?? SettingsStore.load() },
+            applySettings: { [weak self] newSettings in
+                if let coordinator = self?.runCoordinator {
+                    coordinator.currentSettings = newSettings
+                } else {
+                    SettingsStore.save(newSettings)
+                }
+                self?.settingsWindowController?.reload(settings: newSettings)
+            },
+            onPreferencesChanged: { [weak self] in self?.statusItemController?.refreshIconStyle() },
+            onRemoteDataErase: { [weak self] in self?.statusItemController?.refreshIconStyle() }
+        )
+        cloudSync = sync
+        sync.startIfEnabled()
 
         if !Preferences.onboardingCompleted {
             TLog.notice(.app, "onboarding not yet completed — showing wizard")
@@ -128,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItemController?.setDatabase(coordinator.db)
         diagnosticsWindowController?.recentChecksProvider = { [weak coordinator] in coordinator?.recentTriggerChecks ?? [] }
         statsPopoverController?.setDatabase(coordinator.db)
+        cloudSync?.setDatabase(coordinator.db)
         installEmergencyHotkey()
         let scheduler = WeeklySummaryScheduler(database: coordinator.db)
         scheduler.start()
@@ -299,11 +317,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     } else {
                         SettingsStore.save(newSettings)
                     }
+                    self?.cloudSync?.settingsDidChange()
                 },
                 onPreviewStyle: { [weak self] style in self?.testNudgeStyle(style) },
-                onMenuBarIconStyleChanged: { [weak self] in self?.statusItemController?.refreshIconStyle() },
+                onMenuBarIconStyleChanged: { [weak self] in
+                    self?.statusItemController?.refreshIconStyle()
+                    self?.cloudSync?.settingsDidChange()
+                },
                 onRestartOnboarding: { [weak self] in self?.showOnboarding() },
-                onShowLiveDatabase: { [weak self] in self?.showLiveDatabase() }
+                onShowLiveDatabase: { [weak self] in self?.showLiveDatabase() },
+                cloudSync: cloudSync
             )
         }
         settingsWindowController?.show()

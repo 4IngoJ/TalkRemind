@@ -14,7 +14,7 @@ import TalkRemindSensing
 /// `OnboardingWindowController.showPage(_:)`.
 final class SettingsWindowController: NSWindowController {
     private enum Category: Int, CaseIterable {
-        case general, sensitivity, style, apps, quiet, data, license, developer
+        case general, sensitivity, style, apps, quiet, data, sync, license, developer
 
         var icon: String {
             switch self {
@@ -26,6 +26,7 @@ final class SettingsWindowController: NSWindowController {
             case .general: return "gearshape"
             case .license: return "checkmark.seal"
             case .developer: return "hammer"
+            case .sync: return "icloud"
             }
         }
         var label: String {
@@ -38,6 +39,7 @@ final class SettingsWindowController: NSWindowController {
             case .general: return L10n.t(.catGeneral)
             case .license: return L10n.t(.catLicense)
             case .developer: return L10n.t(.catDeveloper)
+            case .sync: return L10n.t(.catSync)
             }
         }
     }
@@ -48,6 +50,9 @@ final class SettingsWindowController: NSWindowController {
     private var onMenuBarIconStyleChanged: () -> Void
     private let onRestartOnboarding: () -> Void
     private let onShowLiveDatabase: () -> Void
+    private let cloudSync: CloudSyncCoordinator?
+    private let cloudSyncCheckbox = NSButton(checkboxWithTitle: L10n.t(.syncToggle), target: nil, action: nil)
+    private let cloudSyncStatusLabel = NSTextField(labelWithString: "")
     private var settings: Settings
 
     /// Sizing canvas: reused as the layout reference each `build*Pane()`
@@ -124,7 +129,8 @@ final class SettingsWindowController: NSWindowController {
     init(
         database: TalkRemindDatabase?, initialSettings: Settings, onSettingsChanged: @escaping (Settings) -> Void,
         onPreviewStyle: @escaping (NudgeStyle) -> Void = { _ in }, onMenuBarIconStyleChanged: @escaping () -> Void = {},
-        onRestartOnboarding: @escaping () -> Void = {}, onShowLiveDatabase: @escaping () -> Void = {}
+        onRestartOnboarding: @escaping () -> Void = {}, onShowLiveDatabase: @escaping () -> Void = {},
+        cloudSync: CloudSyncCoordinator? = nil
     ) {
         self.database = database
         self.settings = initialSettings
@@ -133,6 +139,7 @@ final class SettingsWindowController: NSWindowController {
         self.onMenuBarIconStyleChanged = onMenuBarIconStyleChanged
         self.onRestartOnboarding = onRestartOnboarding
         self.onShowLiveDatabase = onShowLiveDatabase
+        self.cloudSync = cloudSync
 
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: Self.windowSize),
@@ -276,6 +283,7 @@ final class SettingsWindowController: NSWindowController {
         case .general: return buildGeneralPane()
         case .license: return buildLicensePane()
         case .developer: return buildDeveloperPane()
+        case .sync: return buildSyncPane()
         }
     }
 
@@ -680,6 +688,63 @@ final class SettingsWindowController: NSWindowController {
 
     // MARK: - Daten (F-STAT-5)
 
+    private func buildSyncPane() -> NSView {
+        let view = NSView(frame: contentContainer.bounds)
+        var y = contentContainer.frame.height - 24
+
+        let caption = NSTextField(wrappingLabelWithString: L10n.t(.syncCaption))
+        caption.font = .systemFont(ofSize: 11)
+        caption.textColor = .tertiaryLabelColor
+        caption.frame = NSRect(x: 0, y: y - 30, width: view.frame.width, height: 30)
+        view.addSubview(caption)
+        y -= 38
+
+        cloudSyncCheckbox.title = L10n.t(.syncToggle)
+        cloudSyncCheckbox.target = self
+        cloudSyncCheckbox.action = #selector(cloudSyncToggled)
+        cloudSyncCheckbox.state = cloudSync?.isEnabled == true ? .on : .off
+        cloudSyncCheckbox.isEnabled = CloudSyncCoordinator.isSupportedByBuild
+        cloudSyncCheckbox.frame = NSRect(x: 0, y: y - 20, width: 300, height: 20)
+        view.addSubview(cloudSyncCheckbox)
+
+        let syncNowButton = NSButton(title: L10n.t(.syncNow), target: self, action: #selector(cloudSyncNow))
+        syncNowButton.frame = NSRect(x: view.frame.width - 200, y: y - 22, width: 200, height: 24)
+        syncNowButton.isEnabled = cloudSync?.isEnabled == true
+        view.addSubview(syncNowButton)
+        y -= 28
+
+        cloudSyncStatusLabel.font = .systemFont(ofSize: 11)
+        cloudSyncStatusLabel.textColor = .secondaryLabelColor
+        cloudSyncStatusLabel.lineBreakMode = .byTruncatingTail
+        cloudSyncStatusLabel.frame = NSRect(x: 20, y: y - 16, width: view.frame.width - 20, height: 16)
+        view.addSubview(cloudSyncStatusLabel)
+        refreshCloudSyncStatus()
+        cloudSync?.onStatusChange = { [weak self, weak syncNowButton] in
+            self?.refreshCloudSyncStatus()
+            syncNowButton?.isEnabled = self?.cloudSync?.isEnabled == true
+        }
+        return view
+    }
+
+    private func refreshCloudSyncStatus() {
+        cloudSyncStatusLabel.stringValue = cloudSync?.statusText ?? L10n.t(.syncStatusUnavailable)
+        cloudSyncStatusLabel.toolTip = cloudSyncStatusLabel.stringValue
+    }
+
+    @objc private func cloudSyncToggled() {
+        cloudSync?.setEnabled(cloudSyncCheckbox.state == .on)
+        refreshCloudSyncStatus()
+    }
+
+    @objc private func cloudSyncNow() { cloudSync?.syncNow() }
+
+    /// iCloud delivered newer settings from another Mac.
+    func reload(settings newSettings: Settings) {
+        settings = newSettings
+        window?.title = L10n.t(.settingsWindowTitle)
+        rebuildPage()
+    }
+
     private func buildDeveloperPane() -> NSView {
         let view = NSView(frame: contentContainer.bounds)
         var y = contentContainer.frame.height - 24
@@ -771,12 +836,14 @@ final class SettingsWindowController: NSWindowController {
     @objc private func eraseAllData() {
         let alert = NSAlert()
         alert.messageText = L10n.t(.eraseConfirmTitle)
-        alert.informativeText = L10n.t(.eraseConfirmMessage)
+        alert.informativeText = cloudSync?.isEnabled == true
+            ? L10n.t(.eraseConfirmMessage) + "\n\n" + L10n.t(.dataEraseEverywhereNote)
+            : L10n.t(.eraseConfirmMessage)
         alert.alertStyle = .warning
         alert.addButton(withTitle: L10n.t(.eraseConfirmButton))
         alert.addButton(withTitle: L10n.t(.cancelButton))
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        database?.eraseAllData()
+        if let cloudSync { cloudSync.eraseAllData() } else { database?.eraseAllData() }
         refreshSimulatorResult()
     }
 
@@ -909,6 +976,7 @@ final class SettingsWindowController: NSWindowController {
         TLog.notice(.settings, "language changed", fields: ["language": Preferences.language.rawValue])
         window?.title = L10n.t(.settingsWindowTitle)
         rebuildPage()
+        cloudSync?.settingsDidChange()
     }
 
     @objc private func menuBarIconStyleChanged() {

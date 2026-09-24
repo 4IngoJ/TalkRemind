@@ -12,3 +12,6 @@ docs/detection-matrix.md.local
 *.dmg
 *.zip
 /dist/
+
+# iCloud provisioning profile (docs/icloud-sync.md) — per developer, not source
+Scripts/*.provisionprofile

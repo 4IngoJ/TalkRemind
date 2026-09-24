@@ -31,6 +31,12 @@ GRDB SQLite at `~/Library/Application Support/TalkRemind/talkremind.sqlite`. Tab
 - Retention periods in the `Database.swift` header are documented but NOT implemented — nothing is ever deleted.
 - Live inspection: `observeRecentRows(of:)` (GRDB `ValueObservation`, token-scoped) only accepts names in `inspectableTables` — the name is interpolated into SQL.
 
+## iCloud sync (opt-in, see docs/icloud-sync.md)
+- Settings → iCloud KVS (`settings.v1`, newer `settingsModifiedAt` wins, equal = no push — else two Macs echo forever). Stats → CloudKit `CKSyncEngine` (`CloudDataSync` actor), zone `TalkRemindData`, record name `<table>:<uuid>`.
+- Synced tables/columns are defined once in `SyncSchema.columns` (Core); `Scripts/cloudkit-schema.ckdb` must match and be deployed to Production before a release writes new fields.
+- Rows carry `uuid` + `origin` (`local`/`remote`); only `local` rows upload. Every local insert goes through `insertLocal` (fires the sync observer) — new tables/inserts must too.
+- Never touch `CKContainer`/KVS unless `CloudSyncCoordinator.isSupportedByBuild` (entitlements present); builds without `Scripts/TalkRemind.provisionprofile` are signed without iCloud entitlements by `sign.sh`.
+
 ## UI layer conventions
 - Onboarding (`OnboardingView`) and the stats popover (`StatsPopoverView`) are SwiftUI hosted in AppKit windows/popovers. Pattern: controller owns all behavior + an `ObservableObject` model with injected closures; the view only renders. Both are monochrome (`Color.primary`, inverted fills via `.foregroundStyle(.background)` for dark mode) — brand direction, don't reintroduce accent colors.
 - Onboarding: didact brand intro (`hasStarted == false`) in front of 4 setup pages; page index logic (`page == 1` = permission) is unaffected by the intro.

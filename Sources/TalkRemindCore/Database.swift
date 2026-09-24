@@ -13,6 +13,25 @@ import GRDB
 public final class TalkRemindDatabase {
     public let dbQueue: DatabaseQueue
 
+    /// iCloud sync hook (see `DatabaseSync.swift`): told the record name of
+    /// every locally created row. Inserts run on background queues, so the
+    /// observer is guarded by a lock.
+    private let observerLock = NSLock()
+    private var localRecordObserver: ((String) -> Void)?
+
+    public func setLocalRecordObserver(_ observer: ((String) -> Void)?) {
+        observerLock.lock()
+        localRecordObserver = observer
+        observerLock.unlock()
+    }
+
+    private func notifyLocalRecord(_ recordName: String) {
+        observerLock.lock()
+        let observer = localRecordObserver
+        observerLock.unlock()
+        observer?(recordName)
+    }
+
     public static func openDefault() throws -> TalkRemindDatabase {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support")
@@ -25,6 +44,13 @@ public final class TalkRemindDatabase {
     public init(path: String) throws {
         dbQueue = try DatabaseQueue(path: path)
         try migrator.migrate(dbQueue)
+        // Rows written by an older app version after this migration ran
+        // (e.g. a downgrade) have no sync id; give them one so they sync.
+        try dbQueue.write { db in
+            for table in SyncSchema.tableNames {
+                try db.execute(sql: "UPDATE \(table) SET uuid = lower(hex(randomblob(16))) WHERE uuid IS NULL")
+            }
+        }
         TLog.info(.stats, "database opened", fields: ["path": path])
     }
 
@@ -82,25 +108,45 @@ public final class TalkRemindDatabase {
             }
         }
 
+        // iCloud sync: a globally unique id per row (the CloudKit record
+        // name) and where the row came from, so rows received from another
+        // Mac are never uploaded again.
+        migrator.registerMigration("v2_sync_identity") { db in
+            for table in SyncSchema.tableNames {
+                try db.alter(table: table) { t in
+                    t.add(column: "uuid", .text)
+                    t.add(column: "origin", .text).notNull().defaults(to: SyncSchema.localOrigin)
+                }
+                try db.execute(sql: "UPDATE \(table) SET uuid = lower(hex(randomblob(16))) WHERE uuid IS NULL")
+                try db.create(index: "idx_\(table)_uuid", on: table, columns: ["uuid"], unique: true)
+            }
+        }
+
         return migrator
     }
 
     // MARK: - Writes
 
+    /// Inserts one locally observed row with a fresh sync id and tells the
+    /// sync observer about it.
+    private func insertLocal(into table: String, _ columns: [(String, DatabaseValueConvertible?)]) throws {
+        let uuid = UUID().uuidString.lowercased()
+        let names = columns.map(\.0) + ["uuid"]
+        let placeholders = Array(repeating: "?", count: names.count).joined(separator: ", ")
+        let sql = "INSERT INTO \(table) (\(names.joined(separator: ", "))) VALUES (\(placeholders))"
+        try dbQueue.write { db in
+            try db.execute(sql: sql, arguments: StatementArguments(columns.map(\.1) + [uuid]))
+        }
+        notifyLocalRecord(SyncSchema.recordName(table: table, uuid: uuid))
+    }
+
     public func recordTypingRun(_ run: TypingRun, nudged: Bool) {
         do {
-            try dbQueue.write { db in
-                try db.execute(
-                    sql: """
-                    INSERT INTO typing_runs (started_at, ended_at, bundle_id, chars, field_kind, after_paste, nudged)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    arguments: [
-                        run.startedAt.timeIntervalSince1970, run.lastCharAt.timeIntervalSince1970,
-                        run.bundleID, run.charCount, run.fieldKind.rawValue, run.isCorrectionAfterPaste, nudged
-                    ]
-                )
-            }
+            try insertLocal(into: "typing_runs", [
+                ("started_at", run.startedAt.timeIntervalSince1970), ("ended_at", run.lastCharAt.timeIntervalSince1970),
+                ("bundle_id", run.bundleID), ("chars", run.charCount), ("field_kind", run.fieldKind.rawValue),
+                ("after_paste", run.isCorrectionAfterPaste), ("nudged", nudged)
+            ])
         } catch {
             TLog.error(.stats, "failed to record typing run", fields: ["error": String(describing: error)])
         }
@@ -108,15 +154,10 @@ public final class TalkRemindDatabase {
 
     public func recordNudge(_ record: NudgeRecord, suppressedBy: String? = nil, fellBack: Bool = false) {
         do {
-            try dbQueue.write { db in
-                try db.execute(
-                    sql: """
-                    INSERT INTO nudges (at, bundle_id, style, fell_back, suppressed_by, followed)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    arguments: [record.at.timeIntervalSince1970, record.bundleID, record.style.rawValue, fellBack, suppressedBy, record.followed]
-                )
-            }
+            try insertLocal(into: "nudges", [
+                ("at", record.at.timeIntervalSince1970), ("bundle_id", record.bundleID), ("style", record.style.rawValue),
+                ("fell_back", fellBack), ("suppressed_by", suppressedBy), ("followed", record.followed)
+            ])
         } catch {
             TLog.error(.stats, "failed to record nudge", fields: ["error": String(describing: error)])
         }
@@ -124,15 +165,10 @@ public final class TalkRemindDatabase {
 
     public func recordDictationEvent(_ event: DictationEvent) {
         do {
-            try dbQueue.write { db in
-                try db.execute(
-                    sql: """
-                    INSERT INTO dictation_events (at, bundle_id, source_app, words, tier, confidence)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                    arguments: [event.at.timeIntervalSince1970, event.targetBundleID, event.sourceApp, event.estimatedWords, event.tier.rawValue, event.confidence]
-                )
-            }
+            try insertLocal(into: "dictation_events", [
+                ("at", event.at.timeIntervalSince1970), ("bundle_id", event.targetBundleID), ("source_app", event.sourceApp),
+                ("words", event.estimatedWords), ("tier", event.tier.rawValue), ("confidence", event.confidence)
+            ])
         } catch {
             TLog.error(.stats, "failed to record dictation event", fields: ["error": String(describing: error)])
         }
@@ -140,12 +176,9 @@ public final class TalkRemindDatabase {
 
     public func recordSpeedSample(mode: String, words: Int, seconds: TimeInterval) {
         do {
-            try dbQueue.write { db in
-                try db.execute(
-                    sql: "INSERT INTO speed_samples (at, mode, words, seconds) VALUES (?, ?, ?, ?)",
-                    arguments: [Date().timeIntervalSince1970, mode, words, seconds]
-                )
-            }
+            try insertLocal(into: "speed_samples", [
+                ("at", Date().timeIntervalSince1970), ("mode", mode), ("words", words), ("seconds", seconds)
+            ])
         } catch {
             TLog.error(.stats, "failed to record speed sample", fields: ["error": String(describing: error)])
         }

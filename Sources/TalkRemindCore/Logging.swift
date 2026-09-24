@@ -30,6 +30,7 @@ public enum TLog {
         case nudge        = "nudge"
         case stats        = "stats"
         case settings     = "settings"
+        case sync         = "sync"
     }
 
     public enum Level: String, Comparable {

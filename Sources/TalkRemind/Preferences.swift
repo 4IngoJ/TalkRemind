@@ -20,6 +20,9 @@ enum Preferences {
         static let language = "language"
         static let menuBarIconStyle = "menuBarIconStyle"
         static let developerMode = "developerMode"
+        static let cloudSyncEnabled = "cloudSyncEnabled"
+        static let settingsModifiedAt = "settingsModifiedAt"
+        static let lastCloudSyncAt = "lastCloudSyncAt"
     }
 
     static var language: AppLanguage {
@@ -30,6 +33,24 @@ enum Preferences {
     /// Shows Settings › Developer. Never set by the app itself — enabled per
     /// machine with `defaults write com.talkremind.app developerMode -bool true`.
     static var isDeveloperModeEnabled: Bool { defaults.bool(forKey: Keys.developerMode) }
+
+    /// Per Mac, off by default — iCloud sync is opt-in.
+    static var isCloudSyncEnabled: Bool {
+        get { defaults.bool(forKey: Keys.cloudSyncEnabled) }
+        set { defaults.set(newValue, forKey: Keys.cloudSyncEnabled) }
+    }
+
+    /// When this Mac's synced settings last changed — the newer side wins
+    /// when two Macs' settings meet in iCloud.
+    static var settingsModifiedAt: Date {
+        get { defaults.object(forKey: Keys.settingsModifiedAt) as? Date ?? .distantPast }
+        set { defaults.set(newValue, forKey: Keys.settingsModifiedAt) }
+    }
+
+    static var lastCloudSyncAt: Date? {
+        get { defaults.object(forKey: Keys.lastCloudSyncAt) as? Date }
+        set { defaults.set(newValue, forKey: Keys.lastCloudSyncAt) }
+    }
 
     static var menuBarIconStyle: MenuBarIconStyle {
         get { MenuBarIconStyle(rawValue: defaults.string(forKey: Keys.menuBarIconStyle) ?? "") ?? .donut }

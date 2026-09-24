@@ -102,6 +102,8 @@ enum L10n {
         case onboardingWindowTitle, onboardingBack, onboardingNext, onboardingFinish
         case onbBrandTagline, onbBrandBody, onbBrandMadeBy, onbBrandStart
         case catDeveloper, devCaption, devRestartOnboarding, devOpenLiveDatabase
+        case catSync, syncToggle, syncCaption, syncNow, syncStatusUnavailable, syncStatusOff, syncStatusChecking
+        case syncStatusNoAccount, syncStatusActive, syncStatusLastFormat, syncStatusErrorFormat, dataEraseEverywhereNote
         case liveDbWindowTitle, liveDbRowCountFormat, liveDbUnavailable
         case onb0Title, onb0Body1, onb0Body2, onb0Body3
         case onb1Title, onb1Body1, onb1GrantButton
@@ -249,6 +251,18 @@ enum L10n {
         .onboardingBack: [.de: "Zurück", .en: "Back", .fr: "Retour", .es: "Atrás", .it: "Indietro", .pt: "Voltar"],
         .onboardingNext: [.de: "Weiter", .en: "Next", .fr: "Suivant", .es: "Siguiente", .it: "Avanti", .pt: "Próximo"],
         .onboardingFinish: [.de: "Fertig", .en: "Done", .fr: "Terminé", .es: "Listo", .it: "Fine", .pt: "Concluir"],
+        .catSync: [.de: "iCloud", .en: "iCloud", .fr: "iCloud", .es: "iCloud", .it: "iCloud", .pt: "iCloud"],
+        .syncToggle: [.de: "Mit iCloud synchronisieren", .en: "Sync with iCloud", .fr: "Synchroniser avec iCloud", .es: "Sincronizar con iCloud", .it: "Sincronizza con iCloud", .pt: "Sincronizar com o iCloud"],
+        .syncCaption: [.de: "Gleicht Statistik und Einstellungen über deine private iCloud zwischen deinen Macs ab. Übertragen werden nur Zahlen, Zeiten und App-Namen – nie Texte.", .en: "Keeps statistics and settings in step across your Macs through your private iCloud. Only numbers, times and app names are transferred – never text.", .fr: "Synchronise statistiques et réglages entre vos Mac via votre iCloud privé. Seuls des nombres, des heures et des noms d'apps sont transférés – jamais de texte.", .es: "Sincroniza estadísticas y ajustes entre tus Mac a través de tu iCloud privado. Solo se transfieren números, horas y nombres de apps, nunca texto.", .it: "Sincronizza statistiche e impostazioni tra i tuoi Mac tramite il tuo iCloud privato. Vengono trasferiti solo numeri, orari e nomi di app, mai testi.", .pt: "Sincroniza estatísticas e ajustes entre seus Macs pelo seu iCloud privado. Só números, horários e nomes de apps são transferidos – nunca textos."],
+        .syncNow: [.de: "Jetzt synchronisieren", .en: "Sync Now", .fr: "Synchroniser maintenant", .es: "Sincronizar ahora", .it: "Sincronizza ora", .pt: "Sincronizar agora"],
+        .syncStatusUnavailable: [.de: "In diesem Build nicht verfügbar.", .en: "Not available in this build.", .fr: "Non disponible dans cette version.", .es: "No disponible en esta versión.", .it: "Non disponibile in questa build.", .pt: "Indisponível nesta versão."],
+        .syncStatusOff: [.de: "Aus", .en: "Off", .fr: "Désactivée", .es: "Desactivada", .it: "Disattivata", .pt: "Desativada"],
+        .syncStatusChecking: [.de: "Prüfe iCloud-Account …", .en: "Checking iCloud account…", .fr: "Vérification du compte iCloud…", .es: "Comprobando la cuenta de iCloud…", .it: "Verifica dell'account iCloud…", .pt: "Verificando a conta do iCloud…"],
+        .syncStatusNoAccount: [.de: "Kein iCloud-Account angemeldet.", .en: "Not signed in to iCloud.", .fr: "Aucun compte iCloud connecté.", .es: "No has iniciado sesión en iCloud.", .it: "Nessun account iCloud connesso.", .pt: "Nenhuma conta do iCloud conectada."],
+        .syncStatusActive: [.de: "Aktiv", .en: "On", .fr: "Activée", .es: "Activada", .it: "Attiva", .pt: "Ativada"],
+        .syncStatusLastFormat: [.de: "Aktiv · zuletzt synchronisiert %@", .en: "On · last synced %@", .fr: "Activée · dernière synchro %@", .es: "Activada · última sincronización %@", .it: "Attiva · ultima sincronizzazione %@", .pt: "Ativada · última sincronização %@"],
+        .syncStatusErrorFormat: [.de: "Fehler: %@", .en: "Error: %@", .fr: "Erreur : %@", .es: "Error: %@", .it: "Errore: %@", .pt: "Erro: %@"],
+        .dataEraseEverywhereNote: [.de: "iCloud-Sync ist an: Die Daten werden auch auf deinen anderen Macs gelöscht.", .en: "iCloud sync is on: the data is also erased on your other Macs.", .fr: "La synchro iCloud est activée : les données sont aussi effacées sur vos autres Mac.", .es: "La sincronización con iCloud está activada: los datos también se borran en tus otros Mac.", .it: "La sincronizzazione iCloud è attiva: i dati vengono cancellati anche sugli altri Mac.", .pt: "A sincronização com o iCloud está ativada: os dados também são apagados nos outros Macs."],
         .catDeveloper: [.de: "Entwickler", .en: "Developer", .fr: "Développeur", .es: "Desarrollador", .it: "Sviluppatore", .pt: "Desenvolvedor"],
         .devCaption: [.de: "Nur auf diesem Mac sichtbar (developerMode).", .en: "Only visible on this Mac (developerMode).", .fr: "Visible uniquement sur ce Mac (developerMode).", .es: "Solo visible en este Mac (developerMode).", .it: "Visibile solo su questo Mac (developerMode).", .pt: "Visível apenas neste Mac (developerMode)."],
         .devRestartOnboarding: [.de: "Onboarding erneut starten", .en: "Restart Onboarding", .fr: "Relancer l'accueil", .es: "Reiniciar la bienvenida", .it: "Riavvia l'introduzione", .pt: "Reiniciar a introdução"],

@@ -47,9 +47,22 @@ sign "$SPARKLE_VERSIONED/XPCServices/Installer.xpc"
 sign "$SPARKLE_VERSIONED/Updater.app"
 sign "$APP/Contents/Frameworks/Sparkle.framework"
 
-# TalkRemind needs no special entitlements: Accessibility permission is
-# TCC-gated by a System Settings toggle, not a hardened-runtime entitlement.
-codesign --force --options runtime $TIMESTAMP_FLAG --sign "$IDENTITY" "$APP"
+# Accessibility needs no entitlement (it's TCC-gated by a System Settings
+# toggle). iCloud sync does: when the Developer ID provisioning profile
+# with iCloud enabled is present (docs/icloud-sync.md), embed it and sign
+# with the iCloud entitlements. Without the profile the app is signed
+# exactly as before and simply reports iCloud sync as unavailable —
+# claiming the entitlements without the profile would stop it launching.
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROFILE="${TALKREMIND_PROVISIONING_PROFILE:-$SCRIPT_DIR/TalkRemind.provisionprofile}"
+if [ -f "$PROFILE" ]; then
+  cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+  codesign --force --options runtime $TIMESTAMP_FLAG --entitlements "$SCRIPT_DIR/TalkRemind-iCloud.entitlements" --sign "$IDENTITY" "$APP"
+  echo "iCloud entitlements applied (profile: $PROFILE)"
+else
+  rm -f "$APP/Contents/embedded.provisionprofile"
+  codesign --force --options runtime $TIMESTAMP_FLAG --sign "$IDENTITY" "$APP"
+fi
 
 codesign --verify --deep --strict "$APP"
 echo "Signed with Developer ID: $APP"
