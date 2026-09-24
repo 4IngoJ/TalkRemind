@@ -7,6 +7,11 @@ import ApplicationServices
 /// kind of thing that makes people distrust an app immediately.
 public enum Permissions {
 
+    /// Deep link to System Settings › Privacy & Security › Accessibility.
+    /// Opening it is fine on an explicit click — the once-per-launch rule
+    /// only concerns the unsolicited prompt below.
+    public static let accessibilitySettingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+
     public static func isAccessibilityTrusted() -> Bool {
         AXIsProcessTrusted()
     }

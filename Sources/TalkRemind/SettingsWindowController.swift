@@ -852,7 +852,7 @@ final class SettingsWindowController: NSWindowController {
     }
 
     @objc private func openAccessibilitySettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
+        guard let url = Permissions.accessibilitySettingsURL else { return }
         NSWorkspace.shared.open(url)
     }
 

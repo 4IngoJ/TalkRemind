@@ -395,12 +395,14 @@ public final class TalkRemindDatabase {
     /// Stats-popover "Apps" tab: how many times each app got nudged since
     /// `since`, most-nudged first — `since` is the caller's choice of
     /// "today" (`Calendar.startOfDay`) or "7 days ago", same today/week
-    /// split `todaysTotals`/`weeklyTotals` already use.
+    /// split `todaysTotals`/`weeklyTotals` already use. Only nudges that
+    /// were actually shown count: suppressed rows (`suppressed_by`, e.g. the
+    /// 24h calibration window) are diagnostics, not reminders.
     public func nudgeCountsByApp(since: Date) -> [AppNudgeCount] {
         do {
             return try dbQueue.read { db in
                 let rows = try Row.fetchAll(db, sql:
-                    "SELECT bundle_id, COUNT(*) as cnt FROM nudges WHERE at >= ? GROUP BY bundle_id ORDER BY cnt DESC",
+                    "SELECT bundle_id, COUNT(*) as cnt FROM nudges WHERE at >= ? AND suppressed_by IS NULL GROUP BY bundle_id ORDER BY cnt DESC",
                     arguments: [since.timeIntervalSince1970])
                 return rows.map { AppNudgeCount(bundleID: $0["bundle_id"], count: $0["cnt"]) }
             }

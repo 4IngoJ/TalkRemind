@@ -96,6 +96,22 @@ final class DatabaseTests: XCTestCase {
         // No crash, no throw — this test mainly guards against a schema/SQL mismatch regression.
     }
 
+    func testNudgeCountsByAppCountsOnlyShownNudges() throws {
+        let db = try makeInMemoryDB()
+        let now = Date()
+        let shown = NudgeRecord(at: now, bundleID: "com.example.App", style: .notable)
+        db.recordNudge(shown)
+        db.recordNudge(shown)
+        db.recordNudge(shown, suppressedBy: "calibrationActive")
+        db.recordNudge(NudgeRecord(at: now, bundleID: "com.example.Other", style: .notable), suppressedBy: "exemptApp")
+
+        let counts = db.nudgeCountsByApp(since: now.addingTimeInterval(-60))
+
+        XCTAssertEqual(counts.count, 1)
+        XCTAssertEqual(counts.first?.bundleID, "com.example.App")
+        XCTAssertEqual(counts.first?.count, 2)
+    }
+
     func testExportJSONContainsRecordedRun() throws {
         let db = try makeInMemoryDB()
         let run = TypingRun(bundleID: "com.example.App", startedAt: Date(), lastCharAt: Date(), charCount: 321)
